@@ -5,19 +5,19 @@ import { createTiles, initialsSource, type Tiles } from '../webgl/tiles'
 
 const PHOTO = '/assets/yoav.webp'
 
-const RESOLVE_AFTER = 2000 // ms after the intro ends (or after load, when there is no intro)
+const RESOLVE_AFTER = 500 // ms after the intro ends (or after load, when there is no intro)
 
 /**
  * Hero portrait. The prerendered HTML shows the static cut-out; in the browser (motion allowed,
- * WebGL2 available) a tile canvas takes over for the intro, then resolves back to the full photo
- * 2 s after the intro ends, on every device. After that the pointer still scatters tiles around it,
- * as an extra. If WebGL fails the static image simply stays; if the photo itself fails, tiles are
- * built from the initials "YD" instead (and stay, since there is no photo to resolve to).
+ * WebGL2 available) the canvas takes over: tiles assemble during the intro, then the load-in shows
+ * the sharp photo and settles it to a lightly textured rest state that is plainly a face. Moving the
+ * pointer (or a finger) over it develops the sharp photo under a liquid, trailing reveal. On a
+ * touch-only device one slow sweep runs once per session so the effect is discoverable. If WebGL
+ * fails the static image stays; if the photo fails, tiles are built from the initials "YD" instead.
  */
 export function Portrait({ className = '' }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [mode, setMode] = useState<'static' | 'webgl' | 'initials'>('static')
-  const [resolved, setResolved] = useState(false)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -31,6 +31,7 @@ export function Portrait({ className = '' }: { className?: string }) {
         source,
         cols: fine ? 112 : 84, // ~9.6k / ~5.4k visible tiles after the transparent wall is skipped
         assembled: intro.tilesCued(),
+        photo: !initials,
         onFail: () => setMode('static'),
       })
       if (!tiles) return // no WebGL2: keep the static image
@@ -40,7 +41,17 @@ export function Portrait({ className = '' }: { className?: string }) {
       const scheduleResolve = () => {
         timer = window.setTimeout(() => {
           tiles?.resolve()
-          setResolved(true)
+          // touch-only devices have no hover: show the reveal once, after the load-in has settled
+          let swept = false
+          try {
+            swept = sessionStorage.getItem('yd.sweep') === '1'
+            sessionStorage.setItem('yd.sweep', '1')
+          } catch {
+            /* private mode: sweep anyway */
+          }
+          if (!swept && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+            timer = window.setTimeout(() => tiles?.sweep(), 2900)
+          }
         }, RESOLVE_AFTER)
       }
       if (intro.isDone()) scheduleResolve()
@@ -74,8 +85,8 @@ export function Portrait({ className = '' }: { className?: string }) {
         width={800}
         height={800}
         fetchPriority="high"
-        className="portrait-static absolute inset-0 size-full object-contain transition-opacity duration-[1200ms] ease-out"
-        style={mode === 'static' || resolved ? undefined : { opacity: 0 }}
+        className="portrait-static absolute inset-0 size-full object-contain"
+        style={mode === 'static' ? undefined : { opacity: 0 }}
       />
       <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 size-full" />
       {mode === 'initials' && <span className="sr-only">Initials YD (the portrait photo could not be loaded)</span>}

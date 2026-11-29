@@ -116,6 +116,9 @@
   to { transform: translate3d(-50%, 0, 0); }
 }
 .marquee {
+  /* room for knocked chips to tilt without being clipped; the negative margin keeps the layout */
+  padding-block: 10px;
+  margin-block: -10px;
   mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
 }
@@ -129,6 +132,16 @@
   .marquee:hover .marquee-track {
     animation-play-state: paused;
   }
+}
+.marquee.is-knocked .marquee-track {
+  animation-play-state: paused; /* chips spring home to slots that are not moving */
+}
+.chip {
+  cursor: grab;
+  touch-action: pan-y; /* vertical swipes still scroll; a sideways flick reaches the chips */
+}
+.chip:active {
+  cursor: grabbing;
 }
 @media (prefers-reduced-motion: reduce) {
   .marquee-track {
@@ -334,6 +347,56 @@ html.intro .skip-intro {
 }
 .about-live [data-word] {
   will-change: opacity;
+}
+
+/* ---------------------------------------------------------------- tunnel interlude
+   Wall tiles of the corridor (src/sections/Tunnel.tsx). Each is its own layer; only transform and
+   opacity change while scrolling. Hidden for reduced motion: the page goes straight to the projects. */
+.tunnel-tile {
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 10px;
+  background: #0e0e10;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.tunnel-image {
+  width: 400px;
+  height: 250px;
+  margin: -125px 0 0 -200px;
+}
+.tunnel-word {
+  display: grid;
+  place-items: center;
+  width: 280px;
+  height: 96px;
+  margin: -48px 0 0 -140px;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e5e7eb;
+}
+.tunnel-word:nth-child(3n) {
+  color: var(--accent);
+}
+@media (max-width: 767px) {
+  .tunnel-image {
+    width: 240px;
+    height: 150px;
+    margin: -75px 0 0 -120px;
+  }
+  .tunnel-word {
+    width: 180px;
+    height: 64px;
+    margin: -32px 0 0 -90px;
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tunnel {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- skip off-screen rendering

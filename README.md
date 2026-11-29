@@ -89,10 +89,23 @@ Or without Git: `npm run build`, then `npx wrangler pages deploy dist --project-
   DORY, moves to place, the halves split, the buttons rise; about 3.3 s, "Skip intro" or Esc ends
   it. Scrolling is locked for at most 1.2 s of wall-clock time (`intro-lock`, released by a timer in
   `index.html`), and GSAP lag smoothing is off, so a busy machine cannot stretch the intro.
-- `src/webgl/tiles.ts`: instanced tiles sampled from the photo, dust to portrait, pushed by the
-  pointer. Two seconds after the intro the mosaic fades into the full-resolution photo on every
-  device; after that the pointer only scatters a few tiles around itself. One WebGL2 context, DPR
-  capped at 2, draws only while something moves.
+- `src/webgl/tiles.ts`: one WebGL2 context, three small programs. Tiles assemble the portrait during
+  the intro; then the photo (a textured quad) sharpens in and settles to a lightly textured rest
+  state that is plainly a face. A 64x64 flowmap remembers recent pointer motion: under the cursor
+  (or a finger, via passive touch events) the photo develops sharp with a liquid push and a short
+  trail, and relaxes back in about a second. Touch-only devices get one scripted sweep per session.
+  DPR capped at 2; frames run on GSAP's ticker only while something moves.
+- `src/motion/smooth.ts`: Lenis smooths wheel scrolling only (touch and keyboard stay native, the
+  scrollbar stays), drives ScrollTrigger, respects the site's scroll locks, and is off for reduced
+  motion. In-page links and fresh loads with a hash are re-aligned after late layout.
+- `src/sections/Tunnel.tsx`: the hyperspace interlude between skills and projects. A pinned CSS-3D
+  corridor of project screenshots and on-page keywords; scroll flies the camera through it, tiles
+  recycle to the far end, and it dissolves while "Things I've built" rises in. 32 tiles on desktop,
+  16 and a shorter pin on phones; hidden for reduced motion.
+- Projects: every media block flies in in 3D (tilted back about 30deg with a slight yaw, scaled down,
+  lower) scrubbed by scroll, then keeps a faint drift.
+- Skills: click or flick a chip and it is knocked sideways, bumps its neighbours and springs back to
+  its exact slot (a small spring-chain solver; the row's marquee pauses while it settles).
 
 ## Performance rules
 

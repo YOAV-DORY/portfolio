@@ -320,10 +320,10 @@ function GalleryVisual({ item }: { item: GalleryItem }) {
 }
 
 /* ------------------------------------------------------------------ beats
-   Each project has its own motion accent on the hero visual. None of them hides anything:
+   Every project's media flies in in 3D (below), plus its own accent. None of them hides anything:
    stamp: the allow / ask / deny verdicts punch in a little (PermissionGuard)
    wipe:  a band of light sweeps across the screenshot, like a pane of glass (glassbox)
-   tilt:  the browser tips up from a slight 3D angle, the countries drift in (EastWire) */
+   tilt:  the four countries drift in above the browser (EastWire) */
 
 function Verdicts() {
   const items = [
@@ -379,13 +379,21 @@ function useBeat(scope: RefObject<HTMLElement | null>, beat: Project['beat']) {
         gsap.fromTo(el.querySelector('[data-sheen]'), { xPercent: -100 }, { xPercent: 320, ease: 'none', scrollTrigger: scrub })
       }
       if (beat === 'tilt') {
-        gsap.fromTo(
-          frame,
-          { rotateX: desktop ? 12 : 6, scale: 0.96, transformOrigin: '50% 100%' },
-          { rotateX: 0, scale: 1, ease: 'none', scrollTrigger: { trigger: stage, start: 'top 98%', end: 'top 60%', scrub: 0.4 } },
-        )
         playOnEnter(stage, gsap.from(el.querySelectorAll('[data-country]'), { x: 14, duration: 0.4, ease: 'power2.out', stagger: 0.05, paused: true }))
       }
+
+      // 3D fly-in, every project, scrubbed by scroll (not a timed tween): the media starts small,
+      // tilted back about 30deg with a slight yaw and lower down, and flies forward into place by the
+      // time its top is near the top third of the screen. After landing it keeps a faint scroll-linked
+      // drift (a few px, about 1deg) while in view. Transform only; it never hides the media.
+      gsap
+        .timeline({ scrollTrigger: { trigger: stage, start: 'top bottom', end: 'bottom top', scrub: true } })
+        .fromTo(
+          frame,
+          { rotateX: desktop ? 30 : 22, rotateY: desktop ? -9 : -5, scale: 0.78, y: desktop ? 140 : 70, transformOrigin: '50% 100%' },
+          { rotateX: 0, rotateY: 0, scale: 1, y: 0, ease: 'power2.out', duration: 0.42 },
+        )
+        .to(frame, { y: -8, rotateX: -1, ease: 'none', duration: 0.58 })
     })
     return () => mm.revert()
   }, [scope, beat])

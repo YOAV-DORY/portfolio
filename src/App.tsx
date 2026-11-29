@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import { FEATURES } from './content/site'
 import { pauseOffscreen } from './lib/offscreen'
 import { MEDIA, ScrollTrigger } from './motion/gsap'
+import { scrollToElement, startSmoothScroll } from './motion/smooth'
 import { Contact, Footer } from './sections/Contact'
 import { Cv } from './sections/Cv'
 import { Hero } from './sections/Hero'
 import { Nav } from './sections/Nav'
 import { Projects } from './sections/Projects'
+import { Tunnel } from './sections/Tunnel'
 
 // Optional game section: off for v1, kept behind FEATURES.play and split into its own chunk.
 const Play = FEATURES.play ? lazy(() => import('./sections/Play')) : null
@@ -31,10 +33,26 @@ export default function App() {
     }
   }, [])
 
-  // In-page links scroll here instead of through CSS scroll-behavior (which fights ScrollTrigger's
-  // measurements). The scroll waits a frame so a mobile menu can close and unlock scrolling first,
-  // then focus moves to the section so keyboard and screen-reader users land there too.
+  // Smooth wheel scrolling (Lenis), with motion allowed only.
+  useEffect(() => startSmoothScroll(), [])
+
+  // In-page links scroll here (through Lenis when it is on) instead of CSS scroll-behavior, which
+  // fights ScrollTrigger's measurements. The scroll waits a frame so a mobile menu can close and
+  // unlock scrolling first; focus then moves to the section for keyboard and screen-reader users.
+  // Late layout (content-visibility sections getting their real height, pin spacers) can move the
+  // target while the scroll runs, so it is re-aligned once the scroll ends.
   useEffect(() => {
+    const align = (target: HTMLElement, smooth: boolean) => {
+      let tries = 0
+      const settle = () => {
+        const pad = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + (parseFloat(getComputedStyle(target).scrollMarginTop) || 0)
+        if (Math.abs(target.getBoundingClientRect().top - pad) > 3 && tries++ < 3) {
+          scrollToElement(target, { smooth: false })
+          requestAnimationFrame(() => requestAnimationFrame(settle))
+        }
+      }
+      scrollToElement(target, { smooth, onDone: settle })
+    }
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       const link = (e.target as Element | null)?.closest?.('a[href^="#"]')
@@ -43,27 +61,29 @@ export default function App() {
       if (!target) return
       e.preventDefault()
       requestAnimationFrame(() => {
-        target.scrollIntoView({ behavior: window.matchMedia(MEDIA.motion).matches ? 'smooth' : 'auto', block: 'start' })
+        align(target, window.matchMedia(MEDIA.motion).matches)
         history.pushState(null, '', `#${id}`)
         if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
         target.focus({ preventScroll: true })
-        // Sections skipped by content-visibility get their real height as the scroll passes them,
-        // which can move the target. Once the scroll ends, re-align it if it drifted.
-        let tries = 0
-        const settle = () => {
-          const off = Math.abs(target.getBoundingClientRect().top - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) - (parseFloat(getComputedStyle(target).scrollMarginTop) || 0))
-          if (off > 3 && tries++ < 3) {
-            target.scrollIntoView({ behavior: 'instant', block: 'start' })
-            requestAnimationFrame(() => requestAnimationFrame(settle))
-          }
-        }
-        const supportsScrollEnd = 'onscrollend' in document.documentElement
-        if (supportsScrollEnd) window.addEventListener('scrollend', settle, { once: true })
-        else setTimeout(settle, 900)
       })
     }
+    // A fresh load with a hash: the browser jumped before pins and placeholders existed, so land it
+    // again once the page has loaded and ScrollTrigger has measured.
+    const onLoad = () => {
+      const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null
+      if (!target) return
+      window.setTimeout(() => {
+        ScrollTrigger.refresh()
+        align(target, false)
+      }, 300)
+    }
+    if (document.readyState === 'complete') onLoad()
+    else window.addEventListener('load', onLoad, { once: true })
     document.addEventListener('click', onClick)
-    return () => document.removeEventListener('click', onClick)
+    return () => {
+      document.removeEventListener('click', onClick)
+      window.removeEventListener('load', onLoad)
+    }
   }, [])
 
   // Infinite CSS animations (marquees, the status ping) only run while on screen.
@@ -92,6 +112,7 @@ export default function App() {
       <main ref={main}>
         <Hero />
         <Cv />
+        <Tunnel />
         <Projects />
         {Play && (
           <Suspense fallback={null}>

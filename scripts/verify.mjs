@@ -101,8 +101,9 @@ async function layoutChecks(page, label, errors) {
     // Empty space: merge the vertical extents of every visible piece of content and find the longest
     // stretch with none (backgrounds don't count). The review asked for no more than 40vh anywhere.
     const spans = []
-    // .pin-spacer: the scroll distance of a pinned strip counts as content (the strip is on screen)
-    for (const el of document.querySelectorAll('main h1, main h2, main h3, main p, main li, main a, main img, main video, main canvas, main svg, main dd, main dt, main pre, main button, footer p, footer a, .pin-spacer')) {
+    // .pin-spacer: the scroll distance of a pinned strip counts as content (the strip is on screen);
+    // [data-beat-stage]: a project's media box, untransformed (the 3D fly-in moves only its child)
+    for (const el of document.querySelectorAll('main h1, main h2, main h3, main p, main li, main a, main img, main video, main canvas, main svg, main dd, main dt, main pre, main button, footer p, footer a, .pin-spacer, [data-beat-stage]')) {
       if (el.closest('.sr-only, [aria-hidden="true"] .sr-only')) continue
       const r = el.getBoundingClientRect()
       if (r.width < 4 || r.height < 4) continue
@@ -277,7 +278,8 @@ const VISIBLE_CHECK = () => {
     return r.bottom > 64 && r.top < window.innerHeight && r.width > 0 && r.height > 0
   }
   const hidden = [...document.querySelectorAll('main h2, main h3, main p, main li, main dd, main dt, main img, main figure, [data-line], [data-verdict], [data-country], .acc-row')]
-    .filter((el) => !el.closest('.sr-only, .expand:not([data-open="true"]), .acc-panel, dialog, #home, .sequence > img:not(.opacity-100)') && !el.matches('.sequence > img:not(.opacity-100)'))
+    // the tunnel interlude is decorative (aria-hidden) and its tiles fade with depth by design
+    .filter((el) => !el.closest('.sr-only, .expand:not([data-open="true"]), .acc-panel, dialog, #home, .tunnel, .sequence > img:not(.opacity-100)') && !el.matches('.sequence > img:not(.opacity-100)'))
     .filter(inView)
     .filter((el) => {
       for (let n = el; n && n !== document.body; n = n.parentElement) {
@@ -309,9 +311,14 @@ if (only.includes('fast')) {
     const box = await skip.boundingBox()
     const firstMetrics = await page.evaluate(() => [...document.querySelectorAll('main dl dd')].map((d) => d.textContent))
     await page.waitForTimeout(5800) // intro (~3.5 s) + 2 s + the cross-fade
-    const portrait = await page.evaluate(() => getComputedStyle(document.querySelector('.portrait-static')).opacity)
+    // the photo is either the static <img> (reduced motion, no WebGL) or drawn in the WebGL canvas
+    const portrait = await page.evaluate(() => {
+      const img = document.querySelector('.portrait-static')
+      const canvas = document.querySelector('[data-portrait] canvas')
+      return Number(getComputedStyle(img).opacity) > 0.9 ? 'static photo' : canvas && canvas.width > 300 ? 'webgl photo' : 'NONE'
+    })
     await page.screenshot({ path: `${out}scroll-${vp.width}-portrait.png` })
-    console.log(`scroll ${vp.width}x${vp.height}: skip control visible=${skipVisible} at ${box && `${Math.round(box.x)},${Math.round(box.y)}`}; portrait opacity ${portrait}; metrics at first paint: ${firstMetrics.join(' | ')}`)
+    console.log(`scroll ${vp.width}x${vp.height}: skip control visible=${skipVisible} at ${box && `${Math.round(box.x)},${Math.round(box.y)}`}; portrait: ${portrait}; metrics at first paint: ${firstMetrics.join(' | ')}`)
 
     const max = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
     const problems = []

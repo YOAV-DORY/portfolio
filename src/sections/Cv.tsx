@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Accent, Arrow, Container, Label, Lines, Pill } from '../components/ui'
 import { ABOUT, LANGUAGES, SITE, SKILLS, TRACKS, type Track } from '../content/site'
 import { gsap, MEDIA, ScrollTrigger, type MediaConditions } from '../motion/gsap'
@@ -219,6 +219,7 @@ function Row({ track, index, open, onToggle }: { track: Track; index: number; op
 function Skills() {
   const root = useRef<HTMLDivElement>(null)
   useReveal(root)
+  useChipPhysics(root)
 
   // Velocity: a fast scroll briefly skews the rows (up to 6deg) and speeds the tracks up, then both
   // ease back. Skew is a transform on the row; speed is the CSS animations' playbackRate. The rows
@@ -283,7 +284,7 @@ function Skills() {
                 {[0, 1, 2, 3].map((copy) =>
                   row.items.map((item) => (
                     <li key={`${copy}-${item}`} aria-hidden={copy > 0 ? 'true' : undefined} className="pr-3">
-                      <span className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.03] px-5 py-2.5 text-[15px] text-gray-200 md:px-6 md:py-3 md:text-lg">
+                      <span className="chip inline-flex items-center gap-2.5 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.03] px-5 py-2.5 text-[15px] text-gray-200 md:px-6 md:py-3 md:text-lg">
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
                         {item}
                       </span>
@@ -298,3 +299,130 @@ function Skills() {
     </div>
   )
 }
+
+/* ------------------------------------------------------------------ chip physics
+   Clicking or flicking a skill chip knocks it sideways with momentum; it bumps its neighbours and
+   everything springs back to its exact slot. Pointer-only decoration: chips stay plain text for the
+   keyboard and screen readers, and someone who never clicks sees the marquee exactly as before.
+   A 1-D spring chain per row: home spring + damping, and a push only when a chip closes the gap to a
+   neighbour. While a row is knocked its marquee pauses (so slots don't slide away) and the inner
+   chip spans move by transform; the simulation runs on GSAP's ticker only until the row is at rest. */
+const K = 0.06 // home spring
+const C = 0.13 // damping
+const KC = 0.45 // collision stiffness
+const GAP = 10 // px of slack between neighbours before they touch
+const MAX_X = 90 // px: a chip never leaves its row's bounds
+const MAX_V = 26 // px per frame: capped impulse
+
+function useChipPhysics(scope: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = scope.current
+    if (!el) return
+    const mm = gsap.matchMedia(el)
+    mm.add(MEDIA.motion, () => {
+      type Row = { row: HTMLElement; chips: HTMLElement[]; x: Float32Array; v: Float32Array; r: Float32Array; active: boolean }
+      const rows: Row[] = Array.from(el.querySelectorAll<HTMLElement>('.marquee'), (row) => {
+        const chips = Array.from(row.querySelectorAll<HTMLElement>('.chip'))
+        return { row, chips, x: new Float32Array(chips.length), v: new Float32Array(chips.length), r: new Float32Array(chips.length), active: false }
+      })
+      let ticking = false
+      const step = () => {
+        let anyActive = false
+        for (const R of rows) {
+          if (!R.active) continue
+          const { x, v, r, chips } = R
+          const n = chips.length
+          let energy = 0
+          for (let i = 0; i < n; i++) v[i] += -K * x[i] - C * v[i]
+          for (let i = 0; i < n - 1; i++) {
+            const overlap = x[i] - x[i + 1] - GAP
+            if (overlap > 0) {
+              v[i] -= overlap * KC * 0.5
+              v[i + 1] += overlap * KC * 0.5
+            }
+          }
+          for (let i = 0; i < n; i++) {
+            x[i] = Math.max(-MAX_X, Math.min(MAX_X, x[i] + v[i]))
+            r[i] += (Math.max(-8, Math.min(8, v[i] * 0.8)) - r[i]) * 0.25
+            energy += Math.abs(x[i]) + Math.abs(v[i])
+          }
+          if (energy < 0.4) {
+            // at rest: back on the exact slot, transforms removed, marquee resumes
+            R.active = false
+            x.fill(0)
+            v.fill(0)
+            r.fill(0)
+            chips.forEach((c) => (c.style.transform = ''))
+            R.row.classList.remove('is-knocked')
+            continue
+          }
+          anyActive = true
+          for (let i = 0; i < n; i++) {
+            if (Math.abs(x[i]) + Math.abs(v[i]) + Math.abs(r[i]) > 0.05) chips[i].style.transform = `translate3d(${x[i].toFixed(2)}px,0,0) rotate(${r[i].toFixed(2)}deg)`
+            else if (chips[i].style.transform) chips[i].style.transform = ''
+          }
+        }
+        if (!anyActive) {
+          ticking = false
+          gsap.ticker.remove(step)
+        }
+      }
+      const knock = (R: Row, i: number, impulse: number) => {
+        R.v[i] += Math.max(-MAX_V, Math.min(MAX_V, impulse))
+        R.active = true
+        R.row.classList.add('is-knocked')
+        if (!ticking) {
+          ticking = true
+          gsap.ticker.add(step)
+        }
+      }
+
+      // pointer: a tap knocks the chip away from where it was hit; a flick follows the flick
+      let down: { R: Row; i: number; x: number; t: number; lastX: number; lastT: number; side: number } | null = null
+      const offs = rows.map((R) => {
+        const onDown = (e: PointerEvent) => {
+          const chip = (e.target as Element).closest?.('.chip') as HTMLElement | null
+          const i = chip ? R.chips.indexOf(chip) : -1
+          if (i < 0) return
+          const side = e.offsetX < chip!.offsetWidth / 2 ? 1 : -1
+          down = { R, i, x: e.clientX, t: e.timeStamp, lastX: e.clientX, lastT: e.timeStamp, side }
+        }
+        const onMove = (e: PointerEvent) => {
+          if (!down || down.R !== R) return
+          down.lastX = e.clientX
+          down.lastT = e.timeStamp
+        }
+        const onUp = (e: PointerEvent) => {
+          if (!down || down.R !== R) return
+          const dx = e.clientX - down.x
+          const dt = Math.max(16, e.timeStamp - down.t)
+          // a flick (moved more than a few px): its speed in px per frame; a tap: a fixed knock
+          const impulse = Math.abs(dx) > 6 ? (dx / dt) * 16.7 * 1.4 : down.side * 14
+          knock(R, down.i, impulse)
+          down = null
+        }
+        const onCancel = () => (down = null) // the browser took the gesture (a scroll): no knock
+        R.row.addEventListener('pointerdown', onDown)
+        R.row.addEventListener('pointermove', onMove, { passive: true })
+        R.row.addEventListener('pointerup', onUp)
+        R.row.addEventListener('pointercancel', onCancel)
+        return () => {
+          R.row.removeEventListener('pointerdown', onDown)
+          R.row.removeEventListener('pointermove', onMove)
+          R.row.removeEventListener('pointerup', onUp)
+          R.row.removeEventListener('pointercancel', onCancel)
+        }
+      })
+      return () => {
+        offs.forEach((off) => off())
+        gsap.ticker.remove(step)
+        rows.forEach((R) => {
+          R.chips.forEach((c) => (c.style.transform = ''))
+          R.row.classList.remove('is-knocked')
+        })
+      }
+    })
+    return () => mm.revert()
+  }, [scope])
+}
+

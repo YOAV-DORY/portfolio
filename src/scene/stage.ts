@@ -118,10 +118,13 @@ const frag = /* glsl */ `
     // The photo already carries its own light: relight gently so the volume reads when the camera turns.
     float key = max(dot(n, normalize(uKey)), 0.0);
     float fill = max(dot(n, normalize(uFill)), 0.0);
-    float shade = 0.80 + 0.26 * key + 0.06 * fill;
+    // Animation-film light: a soft key with a little sheen, so the form reads like a render.
+    float shade = 0.8 + 0.28 * key + 0.06 * fill;
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    vec3 h = normalize(normalize(uKey) + v);
+    float sheen = pow(max(dot(n, h), 0.0), 28.0);
     col *= shade;
-    col += rim * 0.10;
+    col += rim * 0.12 + sheen * 0.05;
     col = mix(col, uFogColor, uFog);
     gl_FragColor = vec4(col, smoothstep(0.04, 0.6, m));
     #include <colorspace_fragment>
@@ -173,7 +176,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   scene.add(bg)
 
   const [photo, depthImg, maskImg] = await Promise.all([
-    loadImage('/assets/yoav.webp'),
+    loadImage('/assets/yoav-toon.webp'),
     loadImage('/assets/yoav-depth.png'),
     loadImage('/assets/yoav-mask.png'),
   ])

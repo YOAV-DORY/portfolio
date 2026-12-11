@@ -63,6 +63,7 @@ Or without Git: `npm run build`, then `npx wrangler pages deploy dist --project-
 | Sticker look (shapes, fonts, border) | `src/scene/stickers.ts` |
 | Portrait cut-out | put a square photo at `scripts/yoav-source.webp`, run `python scripts/make-portrait.py scripts/yoav-source.webp` (needs Pillow + numpy). It writes `public/assets/yoav.webp`. |
 | Portrait depth (the 3D relief) | `python scripts/depth/estimate.py public/assets/yoav.webp /tmp/yoav-depth <x0,y0,x1,y1 around the head>` with `DAV2_ONNX` pointing at a Depth Anything V2 Small ONNX file, then `python scripts/depth/pack.py /tmp/yoav-depth.npy`. Needs onnxruntime, numpy, Pillow and opencv-python. |
+| Animated-film texture | `python scripts/style/mask.py && python scripts/style/toon.py sat=0.97 lift=6 det=0.45 eye=1.2` from the repo root, then save `public/assets/yoav-toon.png` as `yoav-toon.webp` (quality 90). Needs opencv-python, numpy and Pillow. |
 | CV PDF | `public/cv.pdf` |
 | Screenshots | `node scripts/capture.mjs [glassbox] [eastwire]` (installed Chrome), then `python scripts/to-webp.py` > `public/media/<project>/` |
 | Screen videos | `node scripts/record.mjs [permissionguard] [eastwire]` (Chrome, ffmpeg with libx264, `PYTHON=` a Python with Pillow) > `public/media/<project>/loop.mp4` + `poster.webp`. A missing video falls back to its poster. |
@@ -100,7 +101,7 @@ Every visual is one of four kinds, labelled in code comments (`src/content/proje
    architecture diagrams drawn from each repo's real structure (`src/visuals/`).
 3. **Generated**: CSS gradient meshes, grid and grain, used only as backgrounds.
 4. **Derived**: the 3D figure is my real photo pushed out by an estimated depth map (no AI-made
-   image); the stickers are drawn in code from my own CV facts.
+   image), with a hand-tuned filter pass that smooths it toward an animated-film look; the stickers are drawn in code from my own CV facts.
 
 glassbox's live demo runs on synthetic applicants; the page says so next to its screenshots. Its
 numbers in the strip are the README's held-out test results on the public Home Credit data.

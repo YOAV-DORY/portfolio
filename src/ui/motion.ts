@@ -57,21 +57,30 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
   const resumeHead = document.querySelector<HTMLElement>('.resume-head')
   const contact = document.querySelector<HTMLElement>('.contact-card')
   const marquee = q<HTMLElement>('[data-marquee-row]')
-  const root = document.documentElement
+  // only the elements that use the speed get it, so a change doesn't restyle the whole page
+  const velHosts = q<HTMLElement>('.wk-track, .timeline')
   let vel = 0
+  let lastVel = NaN
+  let lastE = -1
   let drift = 0
 
   const frame = (y: number, vh: number) => {
     // smoothed scroll speed, signed, in px per frame
     const raw = opts.reduce ? 0 : opts.velocity()
     vel += (clamp(raw, -80, 80) - vel) * 0.12
-    root.style.setProperty('--vel', vel.toFixed(3))
-    root.style.setProperty('--skew', `${clamp(vel * -0.12, -6, 6).toFixed(3)}deg`)
+    if (Math.abs(vel - lastVel) > 0.02 || (vel === 0 && lastVel !== 0)) {
+      if (Math.abs(vel) < 0.02) vel = 0
+      lastVel = vel
+      for (const el of velHosts) {
+        el.style.setProperty('--vel', vel.toFixed(2))
+        el.style.setProperty('--skew', `${clamp(vel * -0.12, -6, 6).toFixed(2)}deg`)
+      }
+    }
 
     // hero: the title's letters blow apart in depth as you leave the hero
     const p = opts.reduce ? 0 : ramp(y, 0, vh * 0.7)
     const e = p * p * (3 - 2 * p)
-    heroLetters.forEach((s, i) => {
+    if (Math.abs(e - lastE) > 0.0005) heroLetters.forEach((s, i) => {
       if (e < 0.001) {
         s.style.transform = ''
         s.style.opacity = ''
@@ -79,11 +88,12 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
       }
       const dx = (seed(i, 1) - 0.5) * 520
       const dy = -seed(i, 2) * 260 - 60
-      const dz = seed(i, 3) * 900 + 200
+      const dz = seed(i, 3) * 420 + 120
       const r = (seed(i, 4) - 0.5) * 220
       s.style.transform = `translate3d(${(dx * e).toFixed(1)}px,${(dy * e).toFixed(1)}px,${(dz * e).toFixed(1)}px) rotateX(${(r * e).toFixed(1)}deg) rotateY(${(-r * 0.7 * e).toFixed(1)}deg)`
       s.style.opacity = String(1 - ramp(e, 0.35, 1))
     })
+    lastE = e
 
     // CV: each entry flips up into place as it reaches the reading line, and peels away above it
     entries.forEach((el) => {
@@ -103,6 +113,7 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
     }
 
     // the marquee bands: carried by the scroll, pushed harder by its speed
+    if (opts.reduce) return
     drift += opts.reduce ? 0 : 0.6 + Math.abs(vel) * 0.9
     marquee.forEach((row, i) => {
       const dir = i % 2 ? 1 : -1
@@ -111,7 +122,7 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
       row.style.transform = `translate3d(${(-x).toFixed(1)}px,0,0) skewX(${clamp(vel * -0.25 * dir, -14, 14).toFixed(2)}deg)`
     })
   }
-  return { frame }
+  return { frame, velocity: () => vel }
 }
 
 /** Cursor ring, magnetic buttons, tilting covers with glare, numbers that scramble on hover. */
@@ -165,14 +176,48 @@ export function initHover(opts: { reduce: boolean }) {
   const label = ring.firstElementChild as HTMLElement
   const m = { x: -100, y: -100, rx: -100, ry: -100 }
   let raf = 0
-  on(window, 'pointermove', (e: PointerEvent) => {
-    m.x = e.clientX
-    m.y = e.clientY
-    const t = (e.target as Element | null)?.closest?.('[data-cursor], a, button')
+  let awakeUntil = 0
+  const root = document.documentElement
+  let curTint = ''
+  const sense = (el: Element | null) => {
+    const t = el?.closest?.('[data-cursor], a, button')
     const txt = t?.getAttribute('data-cursor') ?? ''
     ring.classList.toggle('is-link', Boolean(t))
     ring.classList.toggle('has-label', Boolean(txt))
     if (txt) label.textContent = txt
+    // the cursor takes the colour of the project under it
+    const card = el?.closest?.<HTMLElement>('[data-card]')
+    const tint = card ? card.style.getPropertyValue('--tint-ink') : ''
+    if (tint !== curTint) {
+      curTint = tint
+      if (tint) root.style.setProperty('--cur', tint)
+      else root.style.removeProperty('--cur')
+    }
+  }
+  const wake = () => {
+    awakeUntil = performance.now() + 900
+    if (!raf) raf = requestAnimationFrame(loop)
+  }
+  on(window, 'pointermove', (e: PointerEvent) => {
+    m.x = e.clientX
+    m.y = e.clientY
+    sense(e.target as Element | null)
+    wake()
+  })
+  // scrolling under a still mouse changes what it is over
+  on(window, 'scroll', () => {
+    if (m.x > 0) sense(document.elementFromPoint(m.x, m.y))
+    wake()
+  })
+  // a small ink stamp where you click
+  on(window, 'pointerdown', (e: PointerEvent) => {
+    const st = document.createElement('i')
+    st.className = 'stamp'
+    st.setAttribute('aria-hidden', 'true')
+    st.style.left = `${e.clientX}px`
+    st.style.top = `${e.clientY}px`
+    document.body.append(st)
+    st.addEventListener('animationend', () => st.remove())
   })
   on(document.documentElement, 'pointerleave', () => {
     m.x = m.y = -100
@@ -203,14 +248,16 @@ export function initHover(opts: { reduce: boolean }) {
     })
   })
 
-  const loop = () => {
-    raf = requestAnimationFrame(loop)
+  function loop() {
+    // runs only for a moment after the pointer or the page moves
+    raf = performance.now() < awakeUntil ? requestAnimationFrame(loop) : 0
     m.rx += (m.x - m.rx) * 0.18
     m.ry += (m.y - m.ry) * 0.18
     ring.style.transform = `translate3d(${m.rx.toFixed(1)}px,${m.ry.toFixed(1)}px,0)`
     dot.style.transform = `translate3d(${m.x}px,${m.y}px,0)`
-    for (const el of mags) {
-      const r = el.getBoundingClientRect()
+    const rects = mags.map((el) => el.getBoundingClientRect()) // read everything, then write
+    mags.forEach((el, i) => {
+      const r = rects[i]
       const cx = r.left + r.width / 2
       const cy = r.top + r.height / 2
       const dx = m.x - cx
@@ -219,9 +266,9 @@ export function initHover(opts: { reduce: boolean }) {
       const d = Math.hypot(dx, dy)
       const k = d < reach ? (1 - d / reach) * 0.35 : 0
       el.style.translate = k ? `${(dx * k).toFixed(1)}px ${(dy * k).toFixed(1)}px` : ''
-    }
+    })
   }
-  raf = requestAnimationFrame(loop)
+  wake()
   offs.push(() => {
     cancelAnimationFrame(raf)
     ring.remove()

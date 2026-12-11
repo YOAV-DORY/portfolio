@@ -10,9 +10,9 @@ const INK: Record<string, string> = { '#7ee2a8': '#1f8a57', '#8fa2ff': '#3c4fc4'
 
 // What each live scene shows, in a line under it.
 const SCENE_CAPTION: Record<string, string> = {
-  'project-1': 'Every request meets the gate: allowed, denied or held for a human, then chained into the audit log',
-  'project-2': 'Applicants inside the glass, the decision boundary, and the reasons behind one decision',
-  'project-3': '170 cities across China, India, South Korea and Japan, every story wired to its source',
+  'project-1': 'Every tool call meets the gate: allowed, denied or put to a human, and every decision is chained into the audit log',
+  'project-2': 'Each applicant at their default risk against the 14.3% cut-off, with the reasons behind one decision',
+  'project-3': 'Stories pinned to 170 cities in China, India, South Korea and Japan, each traced back to its source',
 }
 
 const cover = (p: Project) => (p.hero.kind === 'video' ? p.hero.poster : p.hero.frames[0].src)
@@ -44,13 +44,13 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                 <div className="wk-card-top">
                   <div>
                     <span className="wk-card-no">{p.number} / 0{PROJECTS.length}</span>
-                    <h3 className="wk-card-title">
+                    <h3 className="wk-card-title" id={`wk-${p.id}-t`}>
                       {p.title[0]}
                       <em>{p.title[1]}</em>
                     </h3>
                     <span className="wk-card-tagline">{p.pitch}</span>
                   </div>
-                  <button type="button" className="wk-card-cover" data-cursor="Open" onClick={() => onOpen(p.id)} aria-label={`Open ${p.title.join('')}`}>
+                  <button type="button" className="wk-card-cover" data-cursor="Open" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(p.id)} aria-label={`Open ${p.title.join('')}`}>
                     <img src={cover(p)} alt="" width={1280} height={912} loading="lazy" decoding="async" />
                   </button>
                 </div>
@@ -62,7 +62,7 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                     </li>
                   ))}
                 </ul>
-                <button type="button" className="wk-open" onClick={() => onOpen(p.id)}>
+                <button type="button" className="wk-open" aria-describedby={`wk-${p.id}-t`} onClick={() => onOpen(p.id)}>
                   Open the project <span aria-hidden="true">→</span>
                 </button>
                 <div className="wk-foot">

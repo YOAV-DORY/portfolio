@@ -129,6 +129,10 @@ export default function App() {
     const track = q<HTMLElement>('[data-track]')!
     const progressFill = q<HTMLElement>('[data-progress]')!
     const galleryTitle = q<HTMLElement>('.wk-gallery-title')!
+    const sticky = q<HTMLElement>('.wk-gallery-sticky')!
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-card]'))
+    let lastWipe = -1
+    let idle = 0
     const sceneCanvas = q<HTMLCanvasElement>('[data-wk-scene]')!
     const slots = Array.from(document.querySelectorAll<HTMLElement>('[data-visual]'))
     let scenes: ReturnType<typeof import('./scene/projects3d').createProjectScenes> | null = null
@@ -178,7 +182,7 @@ export default function App() {
       const p = ramp(y, 0, vh * 0.6)
       const fade = ramp(p, 0, 0.5)
       body.style.opacity = String(1 - fade)
-      body.style.filter = fade > 0.001 ? `blur(${(fade * 16).toFixed(2)}px)` : 'none'
+      body.style.filter = fade > 0.001 ? `blur(${(fade * 6).toFixed(2)}px)` : 'none'
       about.style.visibility = p >= 1 ? 'hidden' : ''
       title.style.transform = `translateY(${(-96 * p).toFixed(1)}px)`
       body.style.transform = `translateY(${(-52 * p).toFixed(1)}px)`
@@ -196,6 +200,24 @@ export default function App() {
       progressFill.style.transform = `scaleX(${gp.toFixed(4)})`
 
       scenes?.setVisible(g.top < vh && g.bottom > 0)
+      // the gallery opens out of a rounded window as it arrives
+      const wipe = reduce ? 1 : clamp01(1 - g.top / vh)
+      if (Math.abs(wipe - lastWipe) > 0.001) {
+        lastWipe = wipe
+        sticky.style.setProperty('--wipe', wipe.toFixed(3))
+      }
+      // when scrolling stops inside the gallery, settle on the nearest card
+      if (lenis && travel > 0 && g.top <= 1 && g.bottom >= vh - 1 && !openRef.current) {
+        if (Math.abs(lenis.velocity) < 0.05 && !lenis.isScrolling) idle++
+        else idle = 0
+        if (idle === 18) {
+          const cw = cards[0].offsetWidth
+          const x = gp * travel
+          const stops = cards.map((_, i) => Math.min(Math.max(window.innerWidth + i * cw - window.innerWidth * 0.03, 0), travel))
+          const tgt = stops.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a))
+          if (Math.abs(tgt - x) > 8 && Math.abs(tgt - x) < cw * 0.6) lenis.scrollTo(y - x + tgt, { duration: 0.9 })
+        }
+      } else idle = 0
       galleryTitle.style.opacity = String(1 - ramp(gp * travel, window.innerWidth * 0.15, window.innerWidth * 0.55))
 
       // CV rail + scrim: on through the CV, off for the gallery and contact
@@ -207,22 +229,10 @@ export default function App() {
       const k = kAt(y)
       if (api) {
         api.setProgress(k)
+        api.setVelocity(motion.velocity())
         const stop = Math.round(k)
         let key = ['hero', 'education', 'reserves', 'officer', 'volunteering', 'toolkit', 'projects', 'contact'][stop] ?? 'contact'
-        if (key === 'projects') {
-          // the card nearest the centre of the screen picks the stickers
-          let best = ''
-          let bestD = Infinity
-          document.querySelectorAll<HTMLElement>('[data-card]').forEach((c) => {
-            const b = c.getBoundingClientRect()
-            const d = Math.abs(b.left + b.width / 2 - window.innerWidth / 2)
-            if (d < bestD && b.left < window.innerWidth * 0.8) {
-              bestD = d
-              best = c.dataset.card!
-            }
-          })
-          key = best || 'none'
-        }
+        if (key === 'projects') key = 'none' // the figure is only a backdrop behind the cards
         if (stickers) api.setStickers(stickers[key] ?? null, key)
       }
       raf = requestAnimationFrame(frame)
@@ -240,6 +250,17 @@ export default function App() {
       else el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
     }
     document.addEventListener('click', onClick)
+
+    // keyboard: tabbing to a card's button scrolls the gallery to that card
+    const onFocus = (e: FocusEvent) => {
+      const c = (e.target as Element | null)?.closest?.<HTMLElement>('[data-card]')
+      if (!c) return
+      const top = gallery.getBoundingClientRect().top + window.scrollY
+      const to = top + Math.min(Math.max(c.offsetLeft - window.innerWidth * 0.03, 0), travel)
+      if (lenis) lenis.scrollTo(to, { immediate: true })
+      else window.scrollTo(0, to)
+    }
+    document.addEventListener('focusin', onFocus)
 
     if (grainRef.current) stopGrain = startGrain(grainRef.current)
     const motion = createMotion({ reduce, velocity: () => lenis?.velocity ?? 0 })
@@ -287,6 +308,7 @@ export default function App() {
       clearTimeout(failsafe)
       window.removeEventListener('resize', onResize)
       document.removeEventListener('click', onClick)
+      document.removeEventListener('focusin', onFocus)
       ro.disconnect()
       lenis?.destroy()
       stopGrain()

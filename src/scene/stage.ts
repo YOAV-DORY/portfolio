@@ -28,6 +28,8 @@ export type StageApi = {
   setProgress: (k: number) => void
   setStickers: (set: StickerSpec[] | null, key: string) => void
   setMobile: (m: boolean) => void
+  /** Smoothed scroll speed in px per frame: the camera leans into fast scrolling. */
+  setVelocity: (v: number) => void
   dispose: () => void
 }
 
@@ -66,6 +68,41 @@ function readDepth(img: HTMLImageElement) {
 }
 
 type Depth = ReturnType<typeof readDepth>
+
+/** Cavity occlusion from the depth map: where the surface sits below its blurred surroundings
+ *  (eye sockets, under the chin, the collar, the arm seams) it gets darker, as a render would. */
+function cavityTexture(d: Depth) {
+  const { w, h, data } = d
+  const R = 11
+  const tmp = new Float32Array(w * h)
+  const blur = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    let acc = 0
+    for (let x = -R; x <= R; x++) acc += data[y * w + Math.min(Math.max(x, 0), w - 1)]
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = acc / (2 * R + 1)
+      acc += data[y * w + Math.min(x + R + 1, w - 1)] - data[y * w + Math.max(x - R, 0)]
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0
+    for (let y = -R; y <= R; y++) acc += tmp[Math.min(Math.max(y, 0), h - 1) * w + x]
+    for (let y = 0; y < h; y++) {
+      blur[y * w + x] = acc / (2 * R + 1)
+      acc += tmp[Math.min(y + R + 1, h - 1) * w + x] - tmp[Math.max(y - R, 0) * w + x]
+    }
+  }
+  const out = new Uint8Array(w * h * 4)
+  for (let i = 0; i < w * h; i++) {
+    const ao = Math.min(Math.max((blur[i] - data[i]) * 7, 0), 1)
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = Math.round(ao * 255)
+    out[i * 4 + 3] = 255
+  }
+  const tex = new THREE.DataTexture(out, w, h)
+  tex.magFilter = tex.minFilter = THREE.LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
 
 /** Mask as 0..1 floats at its own size. */
 function readMask(img: HTMLImageElement) {
@@ -164,6 +201,7 @@ const frag = /* glsl */ `
   uniform float uFog;
   uniform vec3 uKey;
   uniform vec3 uFill;
+  uniform sampler2D uAO;
   varying vec2 vUv;
   varying vec3 vNormal;
   varying vec3 vView;
@@ -197,7 +235,13 @@ const frag = /* glsl */ `
     vec3 h = normalize(normalize(uKey) + v);
     float sheen = pow(max(dot(n, h), 0.0), 28.0);
     col *= shade;
-    col += rim * 0.14 + sheen * 0.07;
+    // cavities from the depth map, and the form turning away from the eye at the silhouette
+    col *= 1.0 - 0.42 * texture2D(uAO, uv).r;
+    float facing = max(dot(n, v), 0.0);
+    col *= mix(0.62, 1.0, smoothstep(0.0, 0.55, facing));
+    // a thin warm bounce on the side away from the key, and a soft cool sheen toward it
+    col += rim * vec3(1.0, 0.78, 0.62) * 0.1 * (1.0 - key);
+    col += sheen * vec3(0.9, 0.95, 1.0) * 0.07;
     col = mix(col, uFogColor, uFog);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -233,7 +277,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   renderer.outputColorSpace = THREE.SRGBColorSpace
 
   const scene = new THREE.Scene()
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200)
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 200)
 
   // Background: a white gradient sphere around the camera (Sen's sage gradient, in white).
   const bg = new THREE.Mesh(
@@ -328,6 +372,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       uFog: { value: 0 },
       uKey: { value: new THREE.Vector3(-0.55, 0.6, 0.75) },
       uFill: { value: new THREE.Vector3(0.7, 0.1, 0.6) },
+      uAO: { value: cavityTexture(depth) },
     },
     vertexShader: vert,
     fragmentShader: frag,
@@ -338,6 +383,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   backMat.uniforms = THREE.UniformsUtils.clone(reliefMat.uniforms)
   backMat.uniforms.uMap.value = map
   backMat.uniforms.uMask.value = mask
+  backMat.uniforms.uAO.value = reliefMat.uniforms.uAO.value
   backMat.defines = { BACK: 1 }
   const back = new THREE.Mesh(backGeo, backMat)
   const figure = new THREE.Group()
@@ -422,6 +468,10 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   }
   window.addEventListener('pointermove', onPointer, { passive: true })
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const coarse = window.matchMedia('(pointer: coarse)').matches
+  let velTarget = 0
+  let vel = 0
+  let introT0 = -1
 
   const blendStops = (kk: number) => {
     const n = stops.length - 1
@@ -478,16 +528,28 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     cur.bokeh = lerp(cur.bokeh, target.bokeh, ease)
     cur.fog = lerp(cur.fog, target.fog, ease)
 
+    if (coarse && !reduce) {
+      // no hover on touch: let the scroll position swing the camera instead
+      pointer.x = Math.sin(window.scrollY / 700) * 0.6
+      pointer.y = Math.cos(window.scrollY / 900) * 0.3
+    }
+    vel = lerp(vel, reduce ? 0 : velTarget, 1 - Math.pow(0.02, dt))
+    if (introT0 < 0) introT0 = now
+    // intro: the camera starts far back and out of focus, then pushes in to the first stop
+    const ip = reduce ? 1 : Math.min((now - introT0) / 2200, 1)
+    const intro = 1 - (1 - ip) * (1 - ip) * (1 - ip)
     const pe = reduce ? 0 : 1 - Math.pow(0.002, dt)
     pointer.sx = lerp(pointer.sx, pointer.x, pe)
     pointer.sy = lerp(pointer.sy, pointer.y, pe)
 
-    const dist = cur.dist * (mobile ? 1.32 : 1)
+    // fov 36 (was 30): same framing from closer in, so the head foreshortens as the camera turns
+    const dist = cur.dist * 0.825 * (mobile ? 1.32 : 1) * (1 + (1 - intro) * 0.9)
     // The pointer swings the camera round the figure (enough to see its volume), and a slow idle
     // sway keeps it alive when nothing moves.
     const idle = reduce ? 0 : Math.sin(now / 2600) * 2.2
-    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 13 + idle)
-    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 6 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
+    const kick = Math.max(-12, Math.min(12, vel * 0.5))
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 16 + idle + kick + (1 - intro) * -24)
+    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 8 + (1 - intro) * 10 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
     // the key light follows the pointer a little, so the shading moves across the face
     keyDir.set(-0.55 + pointer.sx * 0.5, 0.6 - pointer.sy * 0.3, 0.75)
     reliefMat.uniforms.uKey.value.copy(keyDir)
@@ -499,6 +561,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       look.z + dist * Math.cos(yaw) * Math.cos(pitch),
     )
     camera.lookAt(look)
+    camera.rotateZ(THREE.MathUtils.degToRad(kick * -0.12))
     // Framing shift: slide the view so the figure sits left of centre (the CV rail is on the right).
     const shift = mobile ? 0 : cur.shift
     if (shift !== 0) {
@@ -507,7 +570,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     } else camera.clearViewOffset()
 
     focusPoint.set(0, 0, 0) // the face (figure is offset so the face is at the origin)
-    dof.bokehScale = cur.bokeh
+    dof.bokehScale = cur.bokeh + (1 - intro) * 8
     reliefMat.uniforms.uFog.value = cur.fog
     backMat.uniforms.uFog.value = cur.fog
     const stickerAlpha = Math.min(1, Math.max(0, 1 - cur.fog * 1.7))
@@ -542,6 +605,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     setProgress: (v) => (k = v),
     setStickers,
     setMobile: (m) => (mobile = m),
+    setVelocity: (v) => (velTarget = v),
     dispose: () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)

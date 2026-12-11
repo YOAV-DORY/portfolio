@@ -1242,7 +1242,17 @@ a {
 /* ---------- scroll motion ---------- */
 .ch {
   display: inline-block;
+}
+.about-title .ch {
   will-change: transform;
+  animation: ch-in 1.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(0.9s + var(--i) * 0.06s);
+}
+@keyframes ch-in {
+  from {
+    transform: translate3d(0, 60px, -240px) rotateX(-80deg);
+    opacity: 0;
+  }
 }
 .wd {
   display: inline-block;
@@ -1265,7 +1275,9 @@ a {
     translate3d(0, calc((1 - var(--in, 1)) * 140px - var(--out, 0) * 60px), calc(var(--out, 0) * -260px))
     rotateX(calc((1 - var(--in, 1)) * -38deg + var(--out, 0) * 24deg))
     rotateY(calc((1 - var(--in, 1)) * 10deg))
-    skewY(var(--skew, 0deg));
+    skewY(var(--skew, 0deg))
+    rotateX(calc(var(--tx, 0deg) * 0.5))
+    rotateY(calc(var(--ty, 0deg) * 0.5));
   opacity: calc(var(--in, 1) * (1 - var(--out, 0) * 0.85));
   will-change: transform, opacity;
 }
@@ -1357,9 +1369,34 @@ a {
 }
 
 /* ---------- hover ---------- */
-.has-cursor,
-.has-cursor * {
+.has-cursor:not(.modal-open),
+.has-cursor:not(.modal-open) * {
   cursor: none !important;
+}
+.modal-open .cursor-ring,
+.modal-open .cursor-dot {
+  display: none;
+}
+.stamp {
+  position: fixed;
+  z-index: 999;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  border: 2px solid var(--cur, #e8603c);
+  pointer-events: none;
+  animation: stamp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes stamp {
+  from {
+    scale: 0.3;
+    opacity: 1;
+  }
+  to {
+    scale: 1.7;
+    opacity: 0;
+  }
 }
 .cursor-ring,
 .cursor-dot {
@@ -1374,7 +1411,8 @@ a {
   height: 6px;
   margin: -3px 0 0 -3px;
   border-radius: 50%;
-  background: #e8603c;
+  background: var(--cur, #e8603c);
+  transition: background 0.3s;
 }
 .cursor-ring {
   width: 0;
@@ -1393,8 +1431,8 @@ a {
 }
 .cursor-ring.is-link::before {
   transform: scale(1.7);
-  border-color: #e8603c;
-  background: rgba(232, 96, 60, 0.08);
+  border-color: var(--cur, #e8603c);
+  background: color-mix(in srgb, var(--cur, #e8603c) 10%, transparent);
 }
 .cursor-ring.has-label::before {
   transform: scale(2.6);
@@ -1452,9 +1490,8 @@ a {
 .tl-card.has-tilt {
   position: relative;
 }
-.tl-card.is-tilting {
-  transition: transform 0.12s linear;
-  transform: perspective(900px) rotateX(calc(var(--tx, 0deg) * 0.5)) rotateY(calc(var(--ty, 0deg) * 0.5)) translateZ(10px);
+.tl-card.has-tilt {
+  transition: none;
 }
 /* project numbers: a tint sweeps in under the row and the figure rolls */
 .wk-line {
@@ -1473,7 +1510,8 @@ a {
   transform-origin: 0 50%;
   transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.wk-line:hover::before {
+.wk-line:hover::before,
+.wk-line:focus-within::before {
   transform: scaleX(1);
 }
 .wk-line:hover {
@@ -1493,7 +1531,11 @@ a {
 .wk-foot-line a:hover,
 .contact-links a:not(.is-primary):hover,
 .resume-cv:hover,
-.hm-link:hover {
+.hm-link:hover,
+.wk-foot-line a:focus-visible,
+.contact-links a:not(.is-primary):focus-visible,
+.resume-cv:focus-visible,
+.hm-link:focus-visible {
   background-size: 100% 1px;
   background-position: 0% 100%;
 }
@@ -1513,14 +1555,16 @@ a {
   transform: translateY(101%);
   transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.wk-open:hover::before {
+.wk-open:hover::before,
+.wk-open:focus-visible::before {
   transform: translateY(0);
 }
 .wk-open span {
   display: inline-block;
   transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.wk-open:hover span {
+.wk-open:hover span,
+.wk-open:focus-visible span {
   transform: translateX(6px) rotate(-45deg);
 }
 .tl-chips li {
@@ -1535,5 +1579,34 @@ a {
   .tl-card,
   .wk-card {
     transform: none !important;
+  }
+  .about-title .ch {
+    animation: none;
+  }
+}
+
+/* the gallery opens out of a rounded window as it scrolls in */
+.wk-gallery-sticky {
+  clip-path: inset(calc((1 - var(--wipe, 1)) * 14vh) calc((1 - var(--wipe, 1)) * 9vw) round calc((1 - var(--wipe, 1)) * 40px));
+}
+.wk-track {
+  scale: calc(0.9 + var(--wipe, 1) * 0.1);
+}
+@media (max-width: 760px) {
+  .top-links a {
+    padding: 12px 14px;
+  }
+  .wk-gallery-title {
+    top: 64px;
+    left: 20px;
+  }
+  .resume-head {
+    background: rgba(250, 249, 246, 0.94);
+    border-radius: 16px;
+    padding: 14px 18px;
+  }
+  .tl-card,
+  .resume-intro {
+    background: rgba(250, 249, 246, 0.94) !important;
   }
 }

@@ -543,7 +543,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     floor.receiveShadow = true
     scene.add(floor)
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60)
-    return { scene, holder, camera, hover: 0, radius: 0, centre: new THREE.Vector3() }
+    return { scene, holder, camera, hover: 0, radius: 0, centre: new THREE.Vector3(), scatter: null as THREE.Vector3[] | null, applied: [] as THREE.Vector3[] }
   })
 
   // labels: plain DOM words over each slot, moved to their projected points every frame
@@ -563,6 +563,8 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
   )
   const lp = new THREE.Vector3()
   const lc = new THREE.Vector3()
+  const labelW = new WeakMap<HTMLElement, number>()
+  const boxes: { el: HTMLElement; x: number; y: number; w: number; o: number }[] = []
   const placeLabels = (i: number, cam: THREE.PerspectiveCamera, ox: number, oy: number, w: number, h: number, vis: number) => {
     const ls = parts[i].labels
     if (!ls) return
@@ -582,9 +584,26 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
         const tx = l.text()
         if (el.textContent !== tx) el.textContent = tx
       }
-      el.style.transform = `translate3d(${(ox + ((lp.x + 1) / 2) * w).toFixed(1)}px, ${(oy + ((1 - lp.y) / 2) * h).toFixed(1)}px, 0)`
-      el.style.opacity = o.toFixed(2)
+      if (typeof l.text === 'function' || !labelW.has(el)) labelW.set(el, el.offsetWidth || 90)
+      boxes.push({ el, x: ox + ((lp.x + 1) / 2) * w, y: oy + ((1 - lp.y) / 2) * h, w: labelW.get(el)!, o })
     })
+    // nudge labels apart so no two pills overlap, and keep them inside the scene's frame
+    boxes.sort((a, b) => a.y - b.y)
+    for (let a = 0; a < boxes.length; a++) {
+      const A = boxes[a]
+      A.x = Math.min(Math.max(A.x, ox + A.w / 2 + 6), ox + w - A.w / 2 - 6)
+      A.y = Math.min(Math.max(A.y, oy + 56), oy + h - 8)
+      for (let b = 0; b < a; b++) {
+        const B = boxes[b]
+        if (B.o < 0.05 || A.o < 0.05) continue
+        if (Math.abs(A.x - B.x) < (A.w + B.w) / 2 + 4 && Math.abs(A.y - B.y) < 26) A.y = B.y + 26
+      }
+    }
+    boxes.forEach((B) => {
+      B.el.style.transform = `translate3d(${B.x.toFixed(1)}px, ${B.y.toFixed(1)}px, 0)`
+      B.el.style.opacity = B.o.toFixed(2)
+    })
+    boxes.length = 0
   }
 
   let visible = false
@@ -655,12 +674,22 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       const lx = coarse ? touchSwing : inside ? ((pointer.cx - r.left) / r.width) * 2 - 1 : pointer.sx * 0.4
       const ly = coarse ? 0 : inside ? ((pointer.cy - r.top) / r.height) * 2 - 1 : pointer.sy * 0.4
       const tx = ly * 0.25 + d * 0.3
-      const tm = p.tiltMax ?? 9
+      const tm = p.tiltMax ?? 0.3
       v.holder.rotation.set(Math.max(-tm, Math.min(tm, tx)), lx * 0.38 - d * 1.5 + vel[i] * 0.6, d * 0.2 - vel[i] * 0.25)
       v.holder.position.set(0, -Math.abs(d) * 0.4, -Math.abs(d) * 3)
       v.holder.scale.setScalar((0.82 + 0.18 * vis) * (1 + v.hover * 0.08))
       // hovering slows the scene down, so one request, applicant or story can be followed
+      // take back last frame's scatter, let the scene move, then scatter again by how far off it is
+      const kids = p.group.children
+      if (!v.scatter) v.scatter = kids.map((_, k) => new THREE.Vector3(Math.sin(k * 12.9 + i * 3.1), Math.sin(k * 78.2 + i), Math.sin(k * 37.7 + i * 1.7)).multiplyScalar(1.6))
+      kids.forEach((c, k) => v.scatter![k] && v.applied[k] && c.position.sub(v.applied[k]))
       p.tick(t, opts.reduce ? 0 : dt * (coarse ? 1 : 1 - v.hover * 0.65), vis)
+      const spread = opts.reduce ? 0 : Math.pow(1 - vis, 1.6) * (d > 0 ? 1 : 0.7)
+      kids.forEach((c, k) => {
+        if (!v.scatter![k]) return
+        const off = (v.applied[k] ||= new THREE.Vector3()).copy(v.scatter![k]).multiplyScalar(spread)
+        c.position.add(off)
+      })
       if (!v.radius) {
         // fit the camera to the scene's own size once
         // measured at rest, so the fit doesn't depend on where the card was when it first showed

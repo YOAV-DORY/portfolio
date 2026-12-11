@@ -986,9 +986,9 @@ a {
   width: 100%;
   max-width: 700px;
   padding: 24px 36px 16px;
-  background: rgba(24, 27, 30, 0.38);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(18, 20, 24, 0.74);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 22px;
 }
@@ -1285,7 +1285,7 @@ a {
 .tl-place .ch,
 .resume-title .ch,
 .contact-title .ch {
-  --k: clamp(0, calc(var(--in, 1) * 1.7 - var(--i) * 0.045), 1);
+  --k: clamp(0, calc(var(--in, 1) * 1.7 - var(--i) / max(var(--n, 1), 1) * 0.7), 1);
   transform: translateY(calc((1 - var(--k)) * 110%)) rotate(calc((1 - var(--k)) * 14deg));
   opacity: var(--k);
 }

@@ -111,7 +111,7 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
     }
     if (contact) {
       const r = contact.getBoundingClientRect()
-      contact.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, vh * 0.35)).toFixed(3))
+      contact.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, Math.max(r.top + (document.documentElement.scrollHeight - vh - window.scrollY), vh * 0.35) + 1)).toFixed(3))
     }
 
     // the marquee bands: carried by the scroll, pushed harder by its speed
@@ -281,8 +281,6 @@ export function initHover(opts: { reduce: boolean }) {
     let tx = m.x
     let ty = m.y
     const a = 1 - Math.pow(0.82, dt * 60) // same trail at 60 or 120 Hz
-    const vx = m.x - m.rx
-    const vy = m.y - m.ry
     rects.forEach((r, i) => {
       // inside the pill or within a finger's width of it; nearer the centre wins
       const pad = 14
@@ -304,12 +302,18 @@ export function initHover(opts: { reduce: boolean }) {
       wrapped = best >= 0 ? mags[best] : null
       ring.classList.toggle('is-wrap', Boolean(wrapped))
     }
+    const px = m.rx, py = m.ry
     m.rx += (tx - m.rx) * a
     m.ry += (ty - m.ry) * a
+    if (Math.abs(tx - m.rx) > 0.5 || Math.abs(ty - m.ry) > 0.5) {
+      awakeUntil = Math.max(awakeUntil, now + 50)
+      if (!raf) raf = requestAnimationFrame(loop)
+    }
+    const fx = (m.rx - px) / Math.max(dt * 60, 0.5), fy = (m.ry - py) / Math.max(dt * 60, 0.5)
     ring.style.transform = `translate3d(${m.rx.toFixed(1)}px,${m.ry.toFixed(1)}px,0)`
     // the ring stretches along the way it's moving, like ink being dragged
-    const sp = wrapped ? 0 : Math.min(Math.hypot(vx, vy), 40)
-    ring.style.setProperty('--ang', `${Math.atan2(vy, vx).toFixed(2)}rad`)
+    const sp = wrapped ? 0 : Math.min(Math.hypot(fx, fy) * 2.2, 40)
+    if (sp > 0.5) ring.style.setProperty('--ang', `${Math.atan2(fy, fx).toFixed(2)}rad`)
     ring.style.setProperty('--sx', (1 + sp / 120).toFixed(3))
     ring.style.setProperty('--sy', (1 - sp / 240).toFixed(3))
     dot.style.transform = `translate3d(${m.x}px,${m.y}px,0)`

@@ -151,16 +151,20 @@ export default function App() {
       const y = window.scrollY
       const pts: number[] = [0]
       document.querySelectorAll<HTMLElement>('.tl-entry').forEach((el) => pts.push(el.getBoundingClientRect().top + y - vh * 0.3))
-      pts.push(gallery.getBoundingClientRect().top + y - vh * 0.15)
+      const gTop = gallery.getBoundingClientRect().top + y
+      pts.push(gTop - vh * 0.15)
+      pts.push(gTop + travel) // the backdrop holds still for the whole sideways gallery
       pts.push(document.documentElement.scrollHeight - vh)
       return pts
     }
     let pts = anchors()
+    // stop index at each anchor: hero, CV entries, projects (held through the gallery), contact
+    const kOf = (i: number) => (i >= pts.length - 2 ? i - 1 : i)
     const kAt = (y: number) => {
       for (let i = 0; i < pts.length - 1; i++) {
-        if (y < pts[i + 1]) return i + ramp(y, pts[i], pts[i + 1])
+        if (y < pts[i + 1]) return kOf(i) + (kOf(i + 1) - kOf(i)) * ramp(y, pts[i], pts[i + 1])
       }
-      return pts.length - 1
+      return kOf(pts.length - 1)
     }
 
     const onResize = () => {
@@ -174,6 +178,11 @@ export default function App() {
 
     let raf = 0
     const frame = (t: number) => {
+      if (lenis) {
+        // the page under an open project stays put
+        if (openRef.current && !lenis.isStopped) lenis.stop()
+        else if (!openRef.current && lenis.isStopped) lenis.start()
+      }
       lenis?.raf(t)
       const y = window.scrollY
       const vh = window.innerHeight

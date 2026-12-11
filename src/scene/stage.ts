@@ -245,7 +245,8 @@ const frag = /* glsl */ `
     float key = max(dot(n, normalize(uKey)), 0.0);
     float fill = max(dot(n, normalize(uFill)), 0.0);
     // Animation-film light: a soft key with a little sheen, so the form reads like a render.
-    float shade = 0.7 + 0.42 * key + 0.06 * fill;
+    // cel bands: a shadow tone, a lit tone and a small highlight step, softened so they don't alias
+    float shade = 0.66 + 0.34 * smoothstep(0.22, 0.36, key) + 0.08 * smoothstep(0.78, 0.86, key) + 0.05 * fill;
     float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     vec3 h = normalize(normalize(uKey) + v);
     float sheen = pow(max(dot(n, h), 0.0), 28.0);
@@ -254,6 +255,10 @@ const frag = /* glsl */ `
     col *= 1.0 - 0.42 * texture2D(uAO, uv).r;
     float facing = max(dot(n, v), 0.0);
     col *= mix(0.62, 1.0, smoothstep(0.0, 0.55, facing));
+    #ifndef BACK
+      // an ink line where the form turns away, like a drawn contour
+      col *= mix(0.42, 1.0, smoothstep(0.08, 0.2, facing));
+    #endif
     // a thin warm bounce on the side away from the key, and a soft cool sheen toward it
     col += rim * vec3(1.0, 0.78, 0.62) * 0.1 * (1.0 - key);
     col += sheen * vec3(0.9, 0.95, 1.0) * 0.07;
@@ -586,7 +591,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       pitch: lerp(a.pitch, b.pitch, t),
       dist: lerp(a.dist, b.dist, t),
       shift: lerp(a.shift, b.shift, t),
-      bokeh: lerp(a.bokeh, b.bokeh, t),
+      bokeh: lerp(a.bokeh, b.bokeh, t) + Math.sin(Math.PI * t) * 3.5, // rack focus while travelling
       fog: lerp(a.fog, b.fog, t),
     }
   }
@@ -646,7 +651,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     // sway keeps it alive when nothing moves.
     const idle = reduce ? 0 : Math.sin(now / 2600) * 2.2
     const kick = Math.max(-12, Math.min(12, vel * 0.5))
-    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 20 + idle + kick + (1 - intro) * -24)
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 13 + idle + kick + (1 - intro) * -24)
     const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 8 + (1 - intro) * 10 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
     // the key light follows the pointer a little, so the shading moves across the face
     keyDir.set(-0.55 + pointer.sx * 0.5, 0.6 - pointer.sy * 0.3, 0.75)
@@ -681,6 +686,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
         if (p >= 1) {
           stickerGroup.remove(l.mesh)
           l.mat.dispose()
+          l.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
           return false
         }
         l.mesh.scale.setScalar(Math.max(0.001, 1 - smooth(p)))

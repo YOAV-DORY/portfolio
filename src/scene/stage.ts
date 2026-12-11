@@ -34,7 +34,11 @@ export type StageApi = {
 const IMG = 800 // source photo size
 const EXT = 0.55 // the shirt runs this far below the photo (relief units), so it leaves the frame
 const SEG_X = 360
-const DEPTH_SCALE = 0.3
+const DEPTH_SCALE = 0.36
+/** Inflation: radius (relief units) over which the edge rounds off, and how far it pushes out. */
+const ROUND_R = 0.17
+const FRONT_PUFF = 0.15
+const BACK_PUFF = 0.2
 
 // Face centre in image pixels (between the eyes, slightly lower: nose bridge).
 const FACE_PX: [number, number] = [404, 300]
@@ -62,6 +66,71 @@ function readDepth(img: HTMLImageElement) {
 }
 
 type Depth = ReturnType<typeof readDepth>
+
+/** Mask as 0..1 floats at its own size. */
+function readMask(img: HTMLImageElement) {
+  const c = document.createElement('canvas')
+  c.width = img.width
+  c.height = img.height
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  g.drawImage(img, 0, 0)
+  const { data } = g.getImageData(0, 0, c.width, c.height)
+  const out = new Float32Array(c.width * c.height)
+  for (let i = 0; i < out.length; i++) out[i] = data[i * 4] / 255
+  return { w: c.width, h: c.height, data: out }
+}
+
+/**
+ * Distance (in mask pixels) from each inside pixel to the silhouette, by a two-pass chamfer.
+ * It drives the "inflation" that turns the flat cut-out into a rounded volume: zero at the edge,
+ * rising like a quarter circle, so the figure has real thickness when the camera swings round.
+ */
+function silhouetteDistance(m: Depth): Depth {
+  const { w, h } = m
+  const d = new Float32Array(w * h)
+  const INF = 1e6
+  for (let i = 0; i < d.length; i++) d[i] = m.data[i] > 0.5 ? INF : 0
+  // the photo's side edges cut the shoulders: round them off like a silhouette, or the turned
+  // figure shows a gap between its front and back there
+  for (let y = 0; y < h; y++) d[y * w] = d[y * w + w - 1] = 0
+  const A = 1, B = Math.SQRT2
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (!d[i]) continue
+      let v = d[i]
+      if (x > 0) v = Math.min(v, d[i - 1] + A)
+      if (y > 0) {
+        v = Math.min(v, d[i - w] + A)
+        if (x > 0) v = Math.min(v, d[i - w - 1] + B)
+        if (x < w - 1) v = Math.min(v, d[i - w + 1] + B)
+      }
+      d[i] = v
+    }
+  for (let y = h - 1; y >= 0; y--)
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x
+      if (!d[i]) continue
+      let v = d[i]
+      if (x < w - 1) v = Math.min(v, d[i + 1] + A)
+      if (y < h - 1) {
+        v = Math.min(v, d[i + w] + A)
+        if (x < w - 1) v = Math.min(v, d[i + w + 1] + B)
+        if (x > 0) v = Math.min(v, d[i + w - 1] + B)
+      }
+      d[i] = v
+    }
+  // the bottom row of the photo is a frame cut, not a silhouette: carry the distance on below it
+  for (let x = 0; x < w; x++) {
+    let best = 0
+    for (let y = Math.floor(h * 0.7); y < h; y++) best = Math.max(best, d[y * w + x])
+    for (let y = h - 1; y >= Math.floor(h * 0.7); y--) {
+      const i = y * w + x
+      if (d[i] > 0) d[i] = Math.max(d[i], Math.min(best, d[i] + (h - 1 - y)))
+    }
+  }
+  return { w, h, data: d }
+}
 
 /** Bilinear depth at image coordinates u,v in 0..1 (v from the top, clamped). */
 function sampleDepth(d: Depth, u: number, v: number) {
@@ -101,7 +170,7 @@ const frag = /* glsl */ `
   void main() {
     vec2 uv = vec2(vUv.x, clamp(vUv.y, 0.0, 0.999));
     float m = texture2D(uMask, uv).r;
-    if (m < 0.04) discard;
+    if (m < 0.5) discard;
     vec3 col = texture2D(uMap, uv).rgb;
     // Below the photo's row 660 (arms, the frame's edge) the shirt is carried on from that row,
     // blurred sideways so it reads as cloth rather than stretched pixels.
@@ -113,6 +182,10 @@ const frag = /* glsl */ `
       ext *= mix(1.0, 0.84, clamp((vUv.y - CUT) / 0.7, 0.0, 1.0));
       col = mix(col, ext, smoothstep(CUT - 0.03, CUT + 0.03, vUv.y));
     }
+    #ifdef BACK
+      // the far side: the same colours, softened and in shade
+      col = min(texture2D(uMap, uv).rgb, vec3(0.55)) * 0.7;
+    #endif
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
     // The photo already carries its own light: relight gently so the volume reads when the camera turns.
@@ -126,7 +199,7 @@ const frag = /* glsl */ `
     col *= shade;
     col += rim * 0.14 + sheen * 0.07;
     col = mix(col, uFogColor, uFog);
-    gl_FragColor = vec4(col, smoothstep(0.04, 0.6, m));
+    gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
 `
@@ -181,6 +254,19 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     loadImage('/assets/yoav-mask.png'),
   ])
   const depth = readDepth(depthImg)
+  const dist = silhouetteDistance(readMask(maskImg))
+  const distPx = dist.w // mask pixels per relief unit
+  const roundAt = (u: number, v: number) => {
+    const r = sampleDepth(dist, u, Math.min(v, 0.999)) / distPx / ROUND_R
+    const t = Math.min(r, 1)
+    return Math.sqrt(Math.max(0, 1 - (1 - t) * (1 - t))) // quarter circle: 0 at the edge, 1 inside
+  }
+  // Front: the estimated depth (detail), faded to nothing at the edge, on top of the rounded volume.
+  const frontZ = (u: number, v: number) => {
+    const q = roundAt(u, v)
+    return (sampleDepth(depth, u, v) - 0.17) * DEPTH_SCALE * Math.min(1, q * 1.6) + q * FRONT_PUFF
+  }
+  const backZ = (u: number, v: number) => -roundAt(u, v) * BACK_PUFF
 
   const map = new THREE.Texture(photo)
   map.colorSpace = THREE.SRGBColorSpace
@@ -207,10 +293,32 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     const u = x + 0.5
     const v = 0.5 - y // 0 at the top of the photo, > 1 below it
     uvs.setXY(i, u, v)
-    pos.setZ(i, sampleDepth(depth, u, v) * DEPTH_SCALE)
+    pos.setZ(i, frontZ(u, v))
   }
   geo.computeVertexNormals()
   geo.computeBoundingSphere()
+
+  // Back shell: the same grid pushed backwards and wound the other way, so turning the figure
+  // shows a closed, rounded body instead of a paper edge.
+  const backGeo = new THREE.PlaneGeometry(1, H, Math.round(SEG_X / 2), Math.round(segY / 2))
+  backGeo.translate(0, 0.5 - H / 2, 0)
+  {
+    const bp = backGeo.attributes.position as THREE.BufferAttribute
+    const bu = backGeo.attributes.uv as THREE.BufferAttribute
+    for (let i = 0; i < bp.count; i++) {
+      const u = bp.getX(i) + 0.5, v = 0.5 - bp.getY(i)
+      bu.setXY(i, u, v)
+      bp.setZ(i, backZ(u, v))
+    }
+    const idx = backGeo.index!.array as Uint16Array | Uint32Array
+    for (let i = 0; i < idx.length; i += 3) {
+      const t = idx[i + 1]
+      idx[i + 1] = idx[i + 2]
+      idx[i + 2] = t
+    }
+    backGeo.computeVertexNormals()
+    backGeo.computeBoundingSphere()
+  }
 
   const reliefMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -223,16 +331,22 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     },
     vertexShader: vert,
     fragmentShader: frag,
-    transparent: true,
+    transparent: false,
   })
   const relief = new THREE.Mesh(geo, reliefMat)
+  const backMat = reliefMat.clone()
+  backMat.uniforms = THREE.UniformsUtils.clone(reliefMat.uniforms)
+  backMat.uniforms.uMap.value = map
+  backMat.uniforms.uMask.value = mask
+  backMat.defines = { BACK: 1 }
+  const back = new THREE.Mesh(backGeo, backMat)
   const figure = new THREE.Group()
-  figure.add(relief)
+  figure.add(back, relief)
   scene.add(figure)
 
   // Everything is framed relative to the face.
   const fu = FACE_PX[0] / IMG, fv = FACE_PX[1] / IMG
-  const face = new THREE.Vector3(fu - 0.5, 0.5 - fv, sampleDepth(depth, fu, fv) * DEPTH_SCALE)
+  const face = new THREE.Vector3(fu - 0.5, 0.5 - fv, frontZ(fu, fv) - 0.12)
   figure.position.set(-face.x, -face.y, -face.z)
 
   // ---------------------------------------------------------------- post: DOF + SMAA
@@ -272,14 +386,14 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       const lx = p.getX(j), ly = p.getY(j)
       const x = cx + lx * Math.cos(rot) - ly * Math.sin(rot)
       const y = cy + lx * Math.sin(rot) + ly * Math.cos(rot)
-      p.setXYZ(j, x, y, sampleDepth(depth, x + 0.5, 0.5 - y) * DEPTH_SCALE + 0.004)
+      p.setXYZ(j, x, y, frontZ(x + 0.5, 0.5 - y) + 0.004)
     }
     g.computeBoundingSphere()
     const mesh = new THREE.Mesh(g, mat)
     mesh.renderOrder = 2
     // scale about the sticker centre: geometry is in figure space, so wrap it
     const pivot = new THREE.Group()
-    const centre = new THREE.Vector3(cx, cy, sampleDepth(depth, cx + 0.5, 0.5 - cy) * DEPTH_SCALE)
+    const centre = new THREE.Vector3(cx, cy, frontZ(cx + 0.5, 0.5 - cy))
     pivot.position.copy(centre)
     mesh.position.copy(centre).multiplyScalar(-1)
     pivot.add(mesh)
@@ -348,6 +462,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   document.addEventListener('visibilitychange', onVis)
 
   let last = performance.now()
+  const keyDir = new THREE.Vector3()
   function tick(now: number) {
     raf = 0
     const dt = Math.min((now - last) / 1000, 0.1)
@@ -368,8 +483,15 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     pointer.sy = lerp(pointer.sy, pointer.y, pe)
 
     const dist = cur.dist * (mobile ? 1.32 : 1)
-    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 4)
-    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 3)
+    // The pointer swings the camera round the figure (enough to see its volume), and a slow idle
+    // sway keeps it alive when nothing moves.
+    const idle = reduce ? 0 : Math.sin(now / 2600) * 2.2
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 13 + idle)
+    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 6 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
+    // the key light follows the pointer a little, so the shading moves across the face
+    keyDir.set(-0.55 + pointer.sx * 0.5, 0.6 - pointer.sy * 0.3, 0.75)
+    reliefMat.uniforms.uKey.value.copy(keyDir)
+    backMat.uniforms.uKey.value.copy(keyDir)
     const look = cur.look
     camera.position.set(
       look.x + dist * Math.sin(yaw) * Math.cos(pitch),
@@ -387,6 +509,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     focusPoint.set(0, 0, 0) // the face (figure is offset so the face is at the origin)
     dof.bokehScale = cur.bokeh
     reliefMat.uniforms.uFog.value = cur.fog
+    backMat.uniforms.uFog.value = cur.fog
     const stickerAlpha = Math.min(1, Math.max(0, 1 - cur.fog * 1.7))
 
     // stickers: pop in with an overshoot, peel out quickly

@@ -1,127 +1,296 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
-import { FEATURES } from './content/site'
-import { pauseOffscreen } from './lib/offscreen'
-import { MEDIA, ScrollTrigger } from './motion/gsap'
-import { scrollToElement, startSmoothScroll } from './motion/smooth'
-import { Contact, Footer } from './sections/Contact'
-import { Cv } from './sections/Cv'
-import { Hero } from './sections/Hero'
-import { Nav } from './sections/Nav'
-import { Projects } from './sections/Projects'
-import { Tunnel } from './sections/Tunnel'
+import { useEffect, useRef, useState } from 'react'
+import Lenis from 'lenis'
+import { SITE } from './content/site'
+import { ABOUT_LEAD, AboutText } from './ui/about'
+import { Contact } from './ui/Contact'
+import { Resume } from './ui/Resume'
+import { ProjectDetail, Works } from './ui/Works'
+import { startGrain } from './scene/grain'
 
-// Optional game section: off for v1, kept behind FEATURES.play and split into its own chunk.
-const Play = FEATURES.play ? lazy(() => import('./sections/Play')) : null
+const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
+const ramp = (v: number, a: number, b: number) => clamp01((v - a) / (b - a))
+
+function Hero() {
+  return (
+    <section className="hero" id="home" aria-labelledby="about-title">
+      <div className="about" data-about>
+        <div className="about-intro">
+          <h1 className="about-title" id="about-title" data-about-title>
+            About Yoav
+          </h1>
+          <p className="about-body" data-about-body>
+            <AboutText segs={ABOUT_LEAD} />
+          </p>
+        </div>
+      </div>
+      <div className="scroll-cue" aria-hidden="true" data-cue>
+        <span className="scroll-cue-label">Scroll</span>
+        <span className="scroll-cue-track">
+          <span className="scroll-cue-dot" />
+        </span>
+      </div>
+    </section>
+  )
+}
+
+function HeroChrome() {
+  return (
+    <div className="hero-chrome" data-chrome>
+      <div className="hero-frame" aria-hidden="true" />
+      <span className="hero-mark tl" aria-hidden="true">+</span>
+      <span className="hero-mark tr" aria-hidden="true">+</span>
+      <span className="hero-mark bl" aria-hidden="true">+</span>
+      <span className="hero-mark br" aria-hidden="true">+</span>
+      <div className="hero-meta hm-tl">
+        <span className="hm-name">{SITE.name}</span>
+        <span className="hm-sub">Student developer &amp; product builder</span>
+      </div>
+      <div className="hero-meta hm-tr">
+        <span className="hm-sub">
+          Portfolio — 2026
+          <br />
+        </span>
+        <a className="hm-link" href={SITE.cv} download="Yoav-Dory-CV.pdf">
+          Download CV
+        </a>
+      </div>
+      <div className="hero-meta hm-bl" aria-hidden="true">
+        AI · Security · Data
+      </div>
+      <div className="hero-meta hm-right" aria-hidden="true">
+        {SITE.status} · Reichman University
+      </div>
+    </div>
+  )
+}
 
 export default function App() {
-  const main = useRef<HTMLElement>(null)
-
-  // Any height change (an accordion row opening, a late image) moves every trigger below it, so
-  // ScrollTrigger re-measures once the layout has settled.
+  const stageRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const grainRef = useRef<HTMLDivElement>(null)
+  const [loading, setLoading] = useState(true)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const openRef = useRef<string | null>(null)
   useEffect(() => {
-    // The first callback counts too: content-visibility sections swap their placeholder size for the
-    // real one around first paint, after the triggers were first measured.
-    let timer = 0
-    const ro = new ResizeObserver(() => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => ScrollTrigger.refresh(), 150)
-    })
-    if (main.current) ro.observe(main.current)
-    return () => {
-      ro.disconnect()
-      window.clearTimeout(timer)
+    openRef.current = openId
+  }, [openId])
+
+  // 3D stage, grain, smooth scroll and the scroll-driven choreography (client only).
+  useEffect(() => {
+    let disposed = false
+    let stopGrain = () => {}
+    let api: Awaited<ReturnType<typeof import('./scene/stage').createStage>> | null = null
+    let stickers: Record<string, import('./scene/stickers').StickerSpec[]> | null = null
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const mobileMq = window.matchMedia('(max-width: 760px)')
+    const failsafe = window.setTimeout(() => setLoading(false), 5000)
+
+    const lenis = reduce ? null : new Lenis({ lerp: 0.1, smoothWheel: true, syncTouch: false, autoRaf: false, prevent: (n) => Boolean(n.closest?.('dialog')) })
+
+    const q = <T extends Element>(sel: string) => document.querySelector<T>(sel)
+    const about = q<HTMLElement>('[data-about]')!
+    const title = q<HTMLElement>('[data-about-title]')!
+    const body = q<HTMLElement>('[data-about-body]')!
+    const cue = q<HTMLElement>('[data-cue]')!
+    const chrome = q<HTMLElement>('[data-chrome]')!
+    const links = q<HTMLElement>('[data-top-links]')!
+    const rail = q<HTMLElement>('.glass-rail')!
+    const scrim = q<HTMLElement>('.scrim')!
+    const gallery = q<HTMLElement>('[data-works]')!
+    const track = q<HTMLElement>('[data-track]')!
+    const progressFill = q<HTMLElement>('[data-progress]')!
+
+    // Gallery height: as tall as the track is wide, so vertical scroll drives the sideways move.
+    let travel = 0
+    const measure = () => {
+      travel = Math.max(track.scrollWidth - window.innerWidth, 0)
+      gallery.style.height = `${travel + window.innerHeight}px`
     }
-  }, [])
+    measure()
 
-  // Smooth wheel scrolling (Lenis), with motion allowed only.
-  useEffect(() => startSmoothScroll(), [])
-
-  // In-page links scroll here (through Lenis when it is on) instead of CSS scroll-behavior, which
-  // fights ScrollTrigger's measurements. The scroll waits a frame so a mobile menu can close and
-  // unlock scrolling first; focus then moves to the section for keyboard and screen-reader users.
-  // Late layout (content-visibility sections getting their real height, pin spacers) can move the
-  // target while the scroll runs, so it is re-aligned once the scroll ends.
-  useEffect(() => {
-    const align = (target: HTMLElement, smooth: boolean) => {
-      let tries = 0
-      const settle = () => {
-        const pad = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + (parseFloat(getComputedStyle(target).scrollMarginTop) || 0)
-        if (Math.abs(target.getBoundingClientRect().top - pad) > 3 && tries++ < 3) {
-          scrollToElement(target, { smooth: false })
-          requestAnimationFrame(() => requestAnimationFrame(settle))
-        }
+    // Scroll -> stop index: piecewise linear through the anchors (hero, CV entries, projects, contact).
+    const anchors = () => {
+      const vh = window.innerHeight
+      const y = window.scrollY
+      const pts: number[] = [0]
+      document.querySelectorAll<HTMLElement>('.tl-entry').forEach((el) => pts.push(el.getBoundingClientRect().top + y - vh * 0.3))
+      pts.push(gallery.getBoundingClientRect().top + y - vh * 0.15)
+      pts.push(document.documentElement.scrollHeight - vh)
+      return pts
+    }
+    let pts = anchors()
+    const kAt = (y: number) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (y < pts[i + 1]) return i + ramp(y, pts[i], pts[i + 1])
       }
-      scrollToElement(target, { smooth, onDone: settle })
+      return pts.length - 1
     }
+
+    const onResize = () => {
+      measure()
+      pts = anchors()
+      api?.setMobile(mobileMq.matches)
+    }
+    window.addEventListener('resize', onResize)
+    const ro = new ResizeObserver(onResize)
+    ro.observe(document.querySelector('main')!)
+
+    let raf = 0
+    const frame = (t: number) => {
+      lenis?.raf(t)
+      const y = window.scrollY
+      const vh = window.innerHeight
+
+      // hero: About blurs, fades and drifts up (Sen's timing: from 60% of the viewport to the top)
+      const p = ramp(y, 0, vh * 0.6)
+      const fade = ramp(p, 0, 0.5)
+      about.style.opacity = String(1 - fade)
+      about.style.filter = fade > 0.001 ? `blur(${(fade * 16).toFixed(2)}px)` : 'none'
+      title.style.transform = `translateY(${(-96 * p).toFixed(1)}px)`
+      title.style.letterSpacing = `${(0.01 + 0.41 * p).toFixed(3)}em`
+      body.style.transform = `translateY(${(-52 * p).toFixed(1)}px)`
+      cue.style.opacity = String(1 - ramp(y, 0, 160))
+      const chromeO = 1 - ramp(y, 0, 280)
+      chrome.style.opacity = String(chromeO)
+      links.classList.toggle('is-on', chromeO < 0.05)
+
+      // gallery: sideways travel, progress bar
+      const g = gallery.getBoundingClientRect()
+      const gp = travel > 0 ? clamp01(-g.top / travel) : 0
+      track.style.transform = `translate3d(${(-gp * travel).toFixed(1)}px,0,0)`
+      progressFill.style.transform = `scaleX(${gp.toFixed(4)})`
+
+      // CV rail + scrim: on through the CV, off for the gallery and contact
+      const inCv = ramp(y, vh * 0.5, vh * 1.1) * (1 - ramp(y, pts[pts.length - 2] - vh * 0.9, pts[pts.length - 2] - vh * 0.3))
+      rail.style.opacity = String(inCv)
+      scrim.style.opacity = String(inCv * 0.4)
+
+      // camera + stickers
+      const k = kAt(y)
+      if (api) {
+        api.setProgress(k)
+        const stop = Math.round(k)
+        let key = ['hero', 'education', 'reserves', 'officer', 'volunteering', 'toolkit', 'projects', 'contact'][stop] ?? 'contact'
+        if (key === 'projects') {
+          // the card nearest the centre of the screen picks the stickers
+          let best = ''
+          let bestD = Infinity
+          document.querySelectorAll<HTMLElement>('[data-card]').forEach((c) => {
+            const b = c.getBoundingClientRect()
+            const d = Math.abs(b.left + b.width / 2 - window.innerWidth / 2)
+            if (d < bestD && b.left < window.innerWidth * 0.8) {
+              bestD = d
+              best = c.dataset.card!
+            }
+          })
+          key = best || 'none'
+        }
+        if (stickers) api.setStickers(stickers[key] ?? null, key)
+      }
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+
+    // in-page links through Lenis
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      const link = (e.target as Element | null)?.closest?.('a[href^="#"]')
-      const id = link?.getAttribute('href')?.slice(1)
-      const target = id ? document.getElementById(id) : null
-      if (!target) return
+      const a = (e.target as Element | null)?.closest?.('a[href^="#"]')
+      const id = a?.getAttribute('href')?.slice(1)
+      const el = id ? document.getElementById(id) : null
+      if (!el) return
       e.preventDefault()
-      requestAnimationFrame(() => {
-        align(target, window.matchMedia(MEDIA.motion).matches)
-        history.pushState(null, '', `#${id}`)
-        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
-        target.focus({ preventScroll: true })
-      })
+      if (lenis) lenis.scrollTo(el, { duration: 1.4 })
+      else el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
     }
-    // A fresh load with a hash: the browser jumped before pins and placeholders existed, so land it
-    // again once the page has loaded and ScrollTrigger has measured.
-    const onLoad = () => {
-      const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null
-      if (!target) return
-      window.setTimeout(() => {
-        ScrollTrigger.refresh()
-        align(target, false)
-      }, 300)
-    }
-    if (document.readyState === 'complete') onLoad()
-    else window.addEventListener('load', onLoad, { once: true })
     document.addEventListener('click', onClick)
+
+    if (grainRef.current) stopGrain = startGrain(grainRef.current)
+
+    const stageEl = stageRef.current!
+    const supportsGL = (() => {
+      try {
+        return Boolean(document.createElement('canvas').getContext('webgl2'))
+      } catch {
+        return false
+      }
+    })()
+    if (!supportsGL) {
+      stageEl.classList.add('is-fallback')
+      setLoading(false)
+    } else {
+      Promise.all([import('./scene/stage'), import('./scene/plan')])
+        .then(([{ createStage }, { STOPS, STICKERS }]) => {
+          stickers = STICKERS
+          return createStage(canvasRef.current!, STOPS, () => {
+            if (disposed) return
+            stageEl.classList.add('is-ready')
+            setLoading(false)
+          })
+        })
+        .then((a) => {
+          if (disposed) return a.dispose()
+          api = a
+          api.setMobile(mobileMq.matches)
+          pts = anchors()
+        })
+        .catch(() => {
+          stageEl.classList.add('is-fallback')
+          setLoading(false)
+        })
+    }
+
     return () => {
+      disposed = true
+      cancelAnimationFrame(raf)
+      clearTimeout(failsafe)
+      window.removeEventListener('resize', onResize)
       document.removeEventListener('click', onClick)
-      window.removeEventListener('load', onLoad)
+      ro.disconnect()
+      lenis?.destroy()
+      stopGrain()
+      api?.dispose()
     }
   }, [])
 
-  // Infinite CSS animations (marquees, the status ping) only run while on screen.
+  // pause smooth scroll under the project view
   useEffect(() => {
-    const offs = Array.from(document.querySelectorAll('[data-pause-offscreen]'), (el) => pauseOffscreen(el))
-    return () => offs.forEach((off) => off())
-  }, [])
-
-  // Images are lazy so the first paint stays light, but a fast scroller can outrun lazy loading. Once
-  // the page has loaded and the browser is idle, the rest are fetched in the background.
-  useEffect(() => {
-    const warm = () =>
-      document.querySelectorAll<HTMLImageElement>('img[loading="lazy"]').forEach((img) => {
-        img.loading = 'eager'
-      })
-    const idle = (fn: () => void) => (typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 4000 }) : window.setTimeout(fn, 1500))
-    const onLoad = () => window.setTimeout(() => idle(warm), 1200)
-    if (document.readyState === 'complete') onLoad()
-    else window.addEventListener('load', onLoad, { once: true })
-    return () => window.removeEventListener('load', onLoad)
-  }, [])
+    document.documentElement.style.overflow = openId ? 'hidden' : ''
+  }, [openId])
 
   return (
     <>
-      <Nav />
-      <main ref={main}>
+      <a className="skip-link" href="#cv">
+        Skip to CV
+      </a>
+      <div className={`loading-screen${loading ? '' : ' is-hidden'}`} aria-hidden="true">
+        <div className="loading-ring" />
+      </div>
+
+      <div className="scene-bg" ref={stageRef} aria-hidden="true">
+        <img className="scene-fallback" src="/assets/yoav.webp" alt="" width={800} height={800} />
+        <canvas ref={canvasRef} />
+      </div>
+      <div className="scrim" aria-hidden="true" />
+      <div className="glass-rail" aria-hidden="true" />
+
+      <HeroChrome />
+      <nav className="top-links" data-top-links aria-label="Quick links">
+        <a href={SITE.cv} download="Yoav-Dory-CV.pdf">
+          CV
+        </a>
+        <a href="#projects">Projects</a>
+        <a href="#contact">Contact</a>
+      </nav>
+
+      <div className="grain" ref={grainRef} aria-hidden="true" />
+
+      <main className="content">
         <Hero />
-        <Cv />
-        <Tunnel />
-        <Projects />
-        {Play && (
-          <Suspense fallback={null}>
-            <Play />
-          </Suspense>
-        )}
+        <Resume />
+        <Works onOpen={setOpenId} />
         <Contact />
       </main>
-      <Footer />
+      <ProjectDetail id={openId} onClose={() => setOpenId(null)} />
     </>
   )
 }
+

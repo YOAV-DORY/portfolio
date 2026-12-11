@@ -8,12 +8,14 @@
       name="description"
       content="Yoav Dory: second-year Computer Science & Entrepreneurship student at Reichman University (GPA 92) and former IDF Combat ICT Officer. Projects: PermissionGuard, glassbox, EastWire. Open to student developer and product roles."
     />
-    <meta name="theme-color" content="#050505" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#f7f6f2" />
+    <meta name="color-scheme" content="light" />
     <!-- VITE_SITE_URL comes from .env (or the host build settings) and Vite fills it in at build time. -->
     <link rel="canonical" href="%VITE_SITE_URL%/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" as="image" href="/assets/yoav.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="font" href="/fonts/mansalva-400.woff2" type="font/woff2" crossorigin />
+    <link rel="preload" as="image" href="/assets/yoav-depth.png" type="image/png" />
 
     <meta property="og:type" content="profile" />
     <meta property="og:site_name" content="Yoav Dory - Portfolio" />
@@ -41,23 +43,6 @@
       }
     </script>
 
-    <script>
-      // Decide before first paint whether the intro plays, so the prerendered hero never flashes.
-      // It plays only for motion-OK visitors landing on the top of the page, and at most once per tab.
-      // Scrolling is locked (intro-lock) for 1.2 s of wall-clock time at most, whatever the intro is
-      // doing; a failsafe drops the intro state after 4.5 s even if the app script never runs.
-      ;(function () {
-        var d = document.documentElement
-        var motionOk = window.matchMedia('(prefers-reduced-motion: no-preference)').matches
-        var seen = false
-        try { seen = sessionStorage.getItem('yd.intro') === '1' } catch (e) {}
-        if (motionOk && !seen && !location.hash && window.scrollY === 0) {
-          d.classList.add('intro', 'intro-lock')
-          setTimeout(function () { d.classList.remove('intro-lock') }, 1200)
-          window.__introFailsafe = setTimeout(function () { d.classList.remove('intro', 'intro-lock') }, 4500)
-        }
-      })()
-    </script>
   </head>
   <body>
     <div id="root"><!--app--></div>

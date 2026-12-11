@@ -1,11 +1,13 @@
 # Yoav Dory - Portfolio
 
-Single-page animated portfolio: Vite + React + TypeScript, Tailwind CSS v4, GSAP + ScrollTrigger,
-and a hand-written WebGL2 portrait. Static output, prerendered HTML, about 135 KB of gzipped JS.
+Single-page portfolio and CV after Sen Zheng's 3D résumé: a 3D relief of my photo on a white
+stage, the camera moving around it as you scroll, stickers that change with each CV entry, a
+right-hand timeline, a pinned sideways projects gallery and a dark project window. Vite + React +
+TypeScript, three.js with postprocessing, Lenis, Tailwind CSS v4. Static output with prerendered
+HTML.
 
-All code, copy and media here are my own (or captured from my own live projects). The layout
-techniques were studied from a reference teardown; no third-party template code, text, images,
-video or branding is used.
+The layout and motion follow [sen-3d-resume](https://github.com/dayinji/sen-3d-resume) (MIT); see
+`THIRD_PARTY_NOTICES.md`. All text, projects and the photo are my own.
 
 ## Run
 
@@ -17,8 +19,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The intro plays once per tab; add `#cv` to the URL, or reload in a new
-tab after `sessionStorage.clear()`, to skip or replay it.
+Open http://localhost:5173.
 
 ## Build
 
@@ -55,77 +56,41 @@ Or without Git: `npm run build`, then `npx wrangler pages deploy dist --project-
 
 | What | Where |
 | --- | --- |
-| Main colour | `--accent` in `src/index.css` (one line) |
+| Colours, type, spacing | the tokens at the top of `src/sen.css` (`--sn-accent` is the copper accent) |
 | All text: about, CV rows, skills, links, email, LinkedIn | `src/content/site.ts` |
 | Projects: copy, numbers, tints, media, gallery | `src/content/projects.ts` |
-| Portrait | put a square photo at `scripts/yoav-source.webp`, run `python scripts/make-portrait.py scripts/yoav-source.webp` (needs Pillow + numpy). It cuts the light wall out locally and writes `public/assets/yoav.webp` (keep it under 400 KB). If the photo is missing, the tiles fall back to the initials "YD". |
+| Camera angle and stickers for each part of the page | `src/scene/plan.ts` (`STOPS`, `STICKERS`) |
+| Sticker look (shapes, fonts, border) | `src/scene/stickers.ts` |
+| Portrait cut-out | put a square photo at `scripts/yoav-source.webp`, run `python scripts/make-portrait.py scripts/yoav-source.webp` (needs Pillow + numpy). It writes `public/assets/yoav.webp`. |
+| Portrait depth (the 3D relief) | `python scripts/depth/estimate.py public/assets/yoav.webp /tmp/yoav-depth <x0,y0,x1,y1 around the head>` with `DAV2_ONNX` pointing at a Depth Anything V2 Small ONNX file, then `python scripts/depth/pack.py /tmp/yoav-depth.npy`. Needs onnxruntime, numpy, Pillow and opencv-python. |
 | CV PDF | `public/cv.pdf` |
 | Screenshots | `node scripts/capture.mjs [glassbox] [eastwire]` (installed Chrome), then `python scripts/to-webp.py` > `public/media/<project>/` |
 | Screen videos | `node scripts/record.mjs [permissionguard] [eastwire]` (Chrome, ffmpeg with libx264, `PYTHON=` a Python with Pillow) > `public/media/<project>/loop.mp4` + `poster.webp`. A missing video falls back to its poster. |
 | Open Graph image | edit `scripts/og.html`, run `node scripts/og.mjs` > `public/og.jpg` |
-| Game section | `FEATURES.play` in `src/content/site.ts` (off for v1; lazy-loaded chunk when on) |
 
-## How the motion works
+## How it works
 
-- `src/motion/useReveal.ts`: one hook per section reads data attributes (`data-reveal`,
-  `data-reveal-group`, `data-reveal-lines`, `data-parallax`, `data-magnetic`) inside
-  `gsap.matchMedia`. Nothing animates for `prefers-reduced-motion: reduce`; the prerendered HTML is
-  already the final state, so reduced motion just shows it.
-- Content is never hidden: reveals are a 0.45 s drift, completed at once for fast scrolls and anchor
-  jumps (`playOnEnter`). Metrics show their real values from first paint (no count-ups).
-- Scroll-driven extras (transform/opacity only, motion-OK visitors only):
-  - hero: portrait and name drift up and fade a little as you scroll away;
-  - About (desktop): the words light up one by one in reading order, scrubbed to scroll (opacity
-    0.35 to 1 only; each word is its own compositor layer while the card is on screen);
-  - experience: a timeline line draws itself down the left of the rows;
-  - skills: the marquees skew (up to 6deg) and speed up with scroll velocity, then settle;
-  - project titles and the Contact heading roll up into their line masks with scroll;
-  - projects: tall, media-first sections (title, full-width product media, pitch and links, what it
-    does / how it is built, numbers, technical details) in a sticky stack, each project staying put
-    while the next slides over it (the covered one scales to 0.96 under a shade); `useStack` in
-    `src/sections/Projects.tsx`;
-  - glassbox (desktop): its gallery is a pinned strip scrubbed sideways (`useStrip`).
-- `src/sections/Hero.tsx`: the intro. PORTFOLIO assembles, morphs a letter every 150 ms into YOAV
-  DORY, moves to place, the halves split, the buttons rise; about 3.3 s, "Skip intro" or Esc ends
-  it. Scrolling is locked for at most 1.2 s of wall-clock time (`intro-lock`, released by a timer in
-  `index.html`), and GSAP lag smoothing is off, so a busy machine cannot stretch the intro.
-- `src/webgl/tiles.ts`: one WebGL2 context, three small programs. Tiles assemble the portrait during
-  the intro; then the photo (a textured quad) sharpens in and settles to a lightly textured rest
-  state that is plainly a face. A 64x64 flowmap remembers recent pointer motion: under the cursor
-  (or a finger, via passive touch events) the photo develops sharp with a liquid push and a short
-  trail, and relaxes back in about a second. Touch-only devices get one scripted sweep per session.
-  DPR capped at 2; frames run on GSAP's ticker only while something moves.
-- `src/motion/smooth.ts`: Lenis smooths wheel scrolling only (touch and keyboard stay native, the
-  scrollbar stays), drives ScrollTrigger, respects the site's scroll locks, and is off for reduced
-  motion. In-page links and fresh loads with a hash are re-aligned after late layout.
-- `src/sections/Tunnel.tsx`: the hyperspace interlude between skills and projects. A pinned CSS-3D
-  corridor of project screenshots and on-page keywords; scroll flies the camera through it, tiles
-  recycle to the far end, and it dissolves while "Things I've built" rises in. 32 tiles on desktop,
-  16 and a shorter pin on phones; hidden for reduced motion.
-- Projects: every media block flies in in 3D (tilted back about 30deg with a slight yaw, scaled down,
-  lower) scrubbed by scroll, then keeps a faint drift.
-- Skills: click or flick a chip and it is knocked sideways, bumps its neighbours and springs back to
-  its exact slot (a small spring-chain solver; the row's marquee pauses while it settles).
+- `src/scene/stage.ts`: one three.js scene. The photo is a 360-segment plane pushed out by the
+  depth map (decoded on the CPU from a 16-bit PNG), drawn with a small shader that keeps the photo's
+  own light and adds a gentle relight and rim, on a white gradient. Depth of field (focused on the
+  face) and SMAA run through postprocessing. The camera eases between stops, holds at each one for
+  part of the scroll, and follows the pointer a little. Stickers are canvas textures bent over the
+  face and shirt; each set pops in with a small overshoot and peels off when the next one comes.
+- `src/App.tsx`: one `requestAnimationFrame` loop drives Lenis and everything tied to scroll: the
+  About fade and blur, the hero frame, the scroll progress handed to the stage, which sticker set
+  is on, the glass rail behind the timeline, and the sideways projects gallery.
+- `src/ui/`: the About text, the CV timeline (`Resume.tsx`), the projects gallery and project
+  window (`Works.tsx`, a native `<dialog>`), and Contact.
+- `src/scene/grain.ts`: the film grain, a few noise tiles shuffled about once a second.
+- No WebGL2: the page shows the plain photo instead and everything else works.
+- Reduced motion: no smooth scrolling, no sticker pop, no grain shuffle.
 
-## Performance rules
-
-- Animate only `transform` and `opacity`. No `filter`, `backdrop-filter` or
-  `mix-blend-mode`: the background glows are plain radial gradients, the grain is a low-opacity
-  tile, the header is a near-opaque black.
-- Infinite CSS animations pause off screen (`src/lib/offscreen.ts`, `data-pause-offscreen`); with
-  the page idle at the top, `document.getAnimations()` has nothing running.
-- `#cv` and `#contact` use `content-visibility: auto` with measured placeholder sizes. The projects
-  section does not: its sticky stack and pinned strip need no paint containment. In-page links
-  re-align after the scroll ends in case a placeholder changed size on the way.
-- Elements moved by scroll get their own compositor layer (`will-change`), the stacked project body
-  only while it is moving.
-- `node scripts/perf.mjs <url> <label> [cpuThrottle]` measures the intro, when a real wheel scroll
-  first works, idle animations, frame times, long tasks and Chrome-trace paint/raster time while
-  scrolling, at 1280x720 and 390x844, DPR 2, with the CPU slowed 4x by default.
+The old `scripts/verify.mjs` and `scripts/perf.mjs` were written for the previous layout and
+look for its sections.
 
 ## Images, honestly
 
-Every visual is one of three kinds, labelled in code comments (`src/content/projects.ts`):
+Every visual is one of four kinds, labelled in code comments (`src/content/projects.ts`):
 
 1. **Real**: screenshots of the live glassbox and EastWire sites and the EastWire screen recording
    (captured with Playwright at 1440 and 390 px), the PermissionGuard terminal image from its repo,
@@ -134,6 +99,8 @@ Every visual is one of three kinds, labelled in code comments (`src/content/proj
 2. **Designed**: device frames, verbatim code excerpts (skipped lines shown as `...`), and SVG
    architecture diagrams drawn from each repo's real structure (`src/visuals/`).
 3. **Generated**: CSS gradient meshes, grid and grain, used only as backgrounds.
+4. **Derived**: the 3D figure is my real photo pushed out by an estimated depth map (no AI-made
+   image); the stickers are drawn in code from my own CV facts.
 
 glassbox's live demo runs on synthetic applicants; the page says so next to its screenshots. Its
 numbers in the strip are the README's held-out test results on the public Home Credit data.

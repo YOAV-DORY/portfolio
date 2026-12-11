@@ -1,0 +1,428 @@
+// The fixed 3D stage behind the page: Yoav's real photo, lifted into a depth relief.
+//
+// The depth map (public/assets/yoav-depth.png, 16-bit in R/G) was estimated from the portrait itself
+// with Depth Anything V2 (a second pass on the head adds facial detail). The relief is the photo
+// pushed out along that depth, lit softly by its own normals, so a small camera orbit reads as real
+// volume without inventing a face. Scroll moves the camera between framing stops; the pointer adds a
+// small parallax orbit around the focus point. Depth of field and grain follow Sen Zheng's
+// sen-3d-resume (MIT, see THIRD_PARTY_NOTICES.md), whose stop/dwell camera this is modelled on.
+import * as THREE from 'three'
+import { EffectComposer, EffectPass, RenderPass, DepthOfFieldEffect, SMAAEffect } from 'postprocessing'
+import { makeStickerTexture, type StickerSpec } from './stickers'
+
+export type Stop = {
+  /** Point the camera orbits and looks at, in relief units relative to the face centre. */
+  look: [number, number, number]
+  yaw: number // degrees, + = camera to the figure's left (viewer's right)
+  pitch: number // degrees, + = camera above
+  dist: number
+  /** Horizontal framing shift as a fraction of the visible width (+ = figure moves left on screen). */
+  shift: number
+  bokeh: number
+  /** 0..1: wash the figure out toward the background (behind text-heavy panels). */
+  fog: number
+}
+
+export type StageApi = {
+  /** Continuous stop index (2.5 = halfway between stops 2 and 3). */
+  setProgress: (k: number) => void
+  setStickers: (set: StickerSpec[] | null, key: string) => void
+  setMobile: (m: boolean) => void
+  dispose: () => void
+}
+
+const IMG = 800 // source photo size
+const EXT = 0.55 // the shirt runs this far below the photo (relief units), so it leaves the frame
+const SEG_X = 360
+const DEPTH_SCALE = 0.3
+
+// Face centre in image pixels (between the eyes, slightly lower: nose bridge).
+const FACE_PX: [number, number] = [404, 300]
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((res, rej) => {
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => res(img)
+    img.onerror = rej
+    img.src = src
+  })
+}
+
+function readDepth(img: HTMLImageElement) {
+  const c = document.createElement('canvas')
+  c.width = img.width
+  c.height = img.height
+  const g = c.getContext('2d', { willReadFrequently: true })!
+  g.drawImage(img, 0, 0)
+  const { data } = g.getImageData(0, 0, c.width, c.height)
+  const out = new Float32Array(c.width * c.height)
+  for (let i = 0; i < out.length; i++) out[i] = (data[i * 4] * 256 + data[i * 4 + 1]) / 65535
+  return { w: c.width, h: c.height, data: out }
+}
+
+type Depth = ReturnType<typeof readDepth>
+
+/** Bilinear depth at image coordinates u,v in 0..1 (v from the top, clamped). */
+function sampleDepth(d: Depth, u: number, v: number) {
+  const x = Math.min(Math.max(u, 0), 1) * (d.w - 1)
+  const y = Math.min(Math.max(v, 0), 1) * (d.h - 1)
+  const x0 = Math.floor(x), y0 = Math.floor(y)
+  const x1 = Math.min(x0 + 1, d.w - 1), y1 = Math.min(y0 + 1, d.h - 1)
+  const fx = x - x0, fy = y - y0
+  const a = d.data[y0 * d.w + x0], b = d.data[y0 * d.w + x1]
+  const c = d.data[y1 * d.w + x0], e = d.data[y1 * d.w + x1]
+  return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + e * fx) * fy
+}
+
+const vert = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    vUv = uv;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vView = -mv.xyz;
+    vNormal = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mv;
+  }
+`
+
+const frag = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform sampler2D uMask;
+  uniform vec3 uFogColor;
+  uniform float uFog;
+  uniform vec3 uKey;
+  uniform vec3 uFill;
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    vec2 uv = vec2(vUv.x, clamp(vUv.y, 0.0, 0.999));
+    float m = texture2D(uMask, uv).r;
+    if (m < 0.04) discard;
+    vec3 col = texture2D(uMap, uv).rgb;
+    // Below the photo's row 660 (arms, the frame's edge) the shirt is carried on from that row,
+    // blurred sideways so it reads as cloth rather than stretched pixels.
+    const float CUT = 660.0 / 800.0; // v runs from 0 at the photo's top to 1.55 at the plane's bottom
+    if (vUv.y > CUT - 0.03) {
+      vec3 ext = vec3(0.0);
+      for (int i = -4; i <= 4; i++) ext += texture2D(uMap, vec2(vUv.x + float(i) * 0.006, CUT)).rgb;
+      ext /= 9.0;
+      ext *= mix(1.0, 0.84, clamp((vUv.y - CUT) / 0.7, 0.0, 1.0));
+      col = mix(col, ext, smoothstep(CUT - 0.03, CUT + 0.03, vUv.y));
+    }
+    vec3 n = normalize(vNormal);
+    vec3 v = normalize(vView);
+    // The photo already carries its own light: relight gently so the volume reads when the camera turns.
+    float key = max(dot(n, normalize(uKey)), 0.0);
+    float fill = max(dot(n, normalize(uFill)), 0.0);
+    float shade = 0.80 + 0.26 * key + 0.06 * fill;
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    col *= shade;
+    col += rim * 0.10;
+    col = mix(col, uFogColor, uFog);
+    gl_FragColor = vec4(col, smoothstep(0.04, 0.6, m));
+    #include <colorspace_fragment>
+  }
+`
+
+const bgVert = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+const bgFrag = /* glsl */ `
+  uniform vec3 uTop;
+  uniform vec3 uBottom;
+  varying vec3 vDir;
+  void main() {
+    float t = clamp(vDir.y * 1.6 * 0.5 + 0.5, 0.0, 1.0);
+    gl_FragColor = vec4(mix(uBottom, uTop, t), 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+type LiveSticker = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; born: number; dying: number; rot: number; size: number; delay: number }
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const smooth = (t: number) => t * t * (3 - 2 * t)
+
+export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onReady: () => void): Promise<StageApi> {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200)
+
+  // Background: a white gradient sphere around the camera (Sen's sage gradient, in white).
+  const bg = new THREE.Mesh(
+    new THREE.SphereGeometry(60, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: { uTop: { value: new THREE.Color('#ffffff') }, uBottom: { value: new THREE.Color('#ebe8e1') } },
+      vertexShader: bgVert,
+      fragmentShader: bgFrag,
+    }),
+  )
+  scene.add(bg)
+
+  const [photo, depthImg, maskImg] = await Promise.all([
+    loadImage('/assets/yoav.webp'),
+    loadImage('/assets/yoav-depth.png'),
+    loadImage('/assets/yoav-mask.png'),
+  ])
+  const depth = readDepth(depthImg)
+
+  const map = new THREE.Texture(photo)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.flipY = false
+  map.anisotropy = 4
+  map.generateMipmaps = true
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping
+  map.needsUpdate = true
+  const mask = new THREE.Texture(maskImg)
+  mask.flipY = false
+  mask.wrapS = mask.wrapT = THREE.ClampToEdgeWrapping
+  mask.needsUpdate = true
+
+  // Relief geometry: x in [-0.5, 0.5], image top at y = 0.5; extends EXT below the photo.
+  const H = 1 + EXT
+  const segY = Math.round(SEG_X * H)
+  const geo = new THREE.PlaneGeometry(1, H, SEG_X, segY)
+  geo.translate(0, 0.5 - H / 2, 0)
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  const uvs = geo.attributes.uv as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i)
+    const u = x + 0.5
+    const v = 0.5 - y // 0 at the top of the photo, > 1 below it
+    uvs.setXY(i, u, v)
+    pos.setZ(i, sampleDepth(depth, u, v) * DEPTH_SCALE)
+  }
+  geo.computeVertexNormals()
+  geo.computeBoundingSphere()
+
+  const reliefMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: map },
+      uMask: { value: mask },
+      uFogColor: { value: new THREE.Color('#f4f2ed') },
+      uFog: { value: 0 },
+      uKey: { value: new THREE.Vector3(-0.55, 0.6, 0.75) },
+      uFill: { value: new THREE.Vector3(0.7, 0.1, 0.6) },
+    },
+    vertexShader: vert,
+    fragmentShader: frag,
+    transparent: true,
+  })
+  const relief = new THREE.Mesh(geo, reliefMat)
+  const figure = new THREE.Group()
+  figure.add(relief)
+  scene.add(figure)
+
+  // Everything is framed relative to the face.
+  const fu = FACE_PX[0] / IMG, fv = FACE_PX[1] / IMG
+  const face = new THREE.Vector3(fu - 0.5, 0.5 - fv, sampleDepth(depth, fu, fv) * DEPTH_SCALE)
+  figure.position.set(-face.x, -face.y, -face.z)
+
+  // ---------------------------------------------------------------- post: DOF + SMAA
+  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType })
+  composer.addPass(new RenderPass(scene, camera))
+  const dof = new DepthOfFieldEffect(camera, { focusDistance: 2, focusRange: 0.6, bokehScale: 2, resolutionScale: 0.5 })
+  const focusPoint = new THREE.Vector3()
+  dof.target = focusPoint
+  composer.addPass(new EffectPass(camera, dof))
+  composer.addPass(new EffectPass(camera, new SMAAEffect()))
+
+  // ---------------------------------------------------------------- stickers
+  const stickerGroup = new THREE.Group()
+  figure.add(stickerGroup)
+  let live: LiveSticker[] = []
+  let stickerKey = ''
+  const textureCache = new Map<string, Promise<THREE.Texture>>()
+  const getTexture = (s: StickerSpec) => {
+    const k = JSON.stringify(s.art)
+    if (!textureCache.has(k)) textureCache.set(k, makeStickerTexture(s.art))
+    return textureCache.get(k)!
+  }
+
+  const placeSticker = async (s: StickerSpec, i: number, now: number) => {
+    const tex = await getTexture(s)
+    const img = tex.image as HTMLCanvasElement
+    const aspect = img.width / img.height
+    const h = s.size
+    const w = h * aspect
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })
+    // Bend the sticker over the relief: a small grid whose vertices follow the depth map.
+    const g = new THREE.PlaneGeometry(w, h, 12, 6)
+    const p = g.attributes.position as THREE.BufferAttribute
+    const rot = (s.rot * Math.PI) / 180
+    const cx = s.at[0] / IMG - 0.5, cy = 0.5 - s.at[1] / IMG
+    for (let j = 0; j < p.count; j++) {
+      const lx = p.getX(j), ly = p.getY(j)
+      const x = cx + lx * Math.cos(rot) - ly * Math.sin(rot)
+      const y = cy + lx * Math.sin(rot) + ly * Math.cos(rot)
+      p.setXYZ(j, x, y, sampleDepth(depth, x + 0.5, 0.5 - y) * DEPTH_SCALE + 0.004)
+    }
+    g.computeBoundingSphere()
+    const mesh = new THREE.Mesh(g, mat)
+    mesh.renderOrder = 2
+    // scale about the sticker centre: geometry is in figure space, so wrap it
+    const pivot = new THREE.Group()
+    const centre = new THREE.Vector3(cx, cy, sampleDepth(depth, cx + 0.5, 0.5 - cy) * DEPTH_SCALE)
+    pivot.position.copy(centre)
+    mesh.position.copy(centre).multiplyScalar(-1)
+    pivot.add(mesh)
+    pivot.scale.setScalar(0.001)
+    stickerGroup.add(pivot)
+    live.push({ mesh: pivot as unknown as THREE.Mesh, mat, born: now, dying: 0, rot, size: h, delay: i * 0.07 })
+  }
+
+  const setStickers = (set: StickerSpec[] | null, key: string) => {
+    if (key === stickerKey) return
+    stickerKey = key
+    const now = performance.now() / 1000
+    live.forEach((l) => (l.dying = l.dying || now))
+    if (set) set.forEach((s, i) => void placeSticker(s, i, now))
+  }
+
+  // ---------------------------------------------------------------- camera
+  let k = 0
+  let mobile = false
+  const cur = { look: new THREE.Vector3(), yaw: 0, pitch: 0, dist: 2, shift: 0, bokeh: 2, fog: 0 }
+  let first = true
+  const pointer = { x: 0, y: 0, sx: 0, sy: 0 }
+  const onPointer = (e: PointerEvent) => {
+    pointer.x = (e.clientX / window.innerWidth) * 2 - 1
+    pointer.y = (e.clientY / window.innerHeight) * 2 - 1
+  }
+  window.addEventListener('pointermove', onPointer, { passive: true })
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  const blendStops = (kk: number) => {
+    const n = stops.length - 1
+    const c = Math.min(Math.max(kk, 0), n)
+    const i = Math.min(Math.floor(c), n - 1)
+    let t = c - i
+    // dwell: hold each stop for a while, then travel (Sen's dwell remap)
+    const dwell = 0.3
+    t = smooth(Math.min(Math.max((t - dwell / 2) / (1 - dwell), 0), 1))
+    const a = stops[i], b = stops[Math.min(i + 1, n)]
+    return {
+      look: new THREE.Vector3(lerp(a.look[0], b.look[0], t), lerp(a.look[1], b.look[1], t), lerp(a.look[2], b.look[2], t)),
+      yaw: lerp(a.yaw, b.yaw, t),
+      pitch: lerp(a.pitch, b.pitch, t),
+      dist: lerp(a.dist, b.dist, t),
+      shift: lerp(a.shift, b.shift, t),
+      bokeh: lerp(a.bokeh, b.bokeh, t),
+      fog: lerp(a.fog, b.fog, t),
+    }
+  }
+
+  const resize = () => {
+    const w = window.innerWidth, h = window.innerHeight
+    renderer.setSize(w, h, false)
+    composer.setSize(w, h)
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+  }
+  resize()
+  window.addEventListener('resize', resize)
+
+  let raf = 0
+  let visible = true
+  const onVis = () => {
+    visible = document.visibilityState === 'visible'
+    if (visible && !raf) raf = requestAnimationFrame(tick)
+  }
+  document.addEventListener('visibilitychange', onVis)
+
+  let last = performance.now()
+  function tick(now: number) {
+    raf = 0
+    const dt = Math.min((now - last) / 1000, 0.1)
+    last = now
+    const target = blendStops(k)
+    const ease = first || reduce ? 1 : 1 - Math.pow(0.0009, dt) // ~0.1 per frame at 60fps
+    first = false
+    cur.look.lerp(target.look, ease)
+    cur.yaw = lerp(cur.yaw, target.yaw, ease)
+    cur.pitch = lerp(cur.pitch, target.pitch, ease)
+    cur.dist = lerp(cur.dist, target.dist, ease)
+    cur.shift = lerp(cur.shift, target.shift, ease)
+    cur.bokeh = lerp(cur.bokeh, target.bokeh, ease)
+    cur.fog = lerp(cur.fog, target.fog, ease)
+
+    const pe = reduce ? 0 : 1 - Math.pow(0.002, dt)
+    pointer.sx = lerp(pointer.sx, pointer.x, pe)
+    pointer.sy = lerp(pointer.sy, pointer.y, pe)
+
+    const dist = cur.dist * (mobile ? 1.32 : 1)
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 4)
+    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 3)
+    const look = cur.look
+    camera.position.set(
+      look.x + dist * Math.sin(yaw) * Math.cos(pitch),
+      look.y + dist * Math.sin(pitch),
+      look.z + dist * Math.cos(yaw) * Math.cos(pitch),
+    )
+    camera.lookAt(look)
+    // Framing shift: slide the view so the figure sits left of centre (the CV rail is on the right).
+    const shift = mobile ? 0 : cur.shift
+    if (shift !== 0) {
+      const w = window.innerWidth, h = window.innerHeight
+      camera.setViewOffset(w, h, shift * w, 0, w, h)
+    } else camera.clearViewOffset()
+
+    focusPoint.set(0, 0, 0) // the face (figure is offset so the face is at the origin)
+    dof.bokehScale = cur.bokeh
+    reliefMat.uniforms.uFog.value = cur.fog
+    const stickerAlpha = Math.min(1, Math.max(0, 1 - cur.fog * 1.7))
+
+    // stickers: pop in with an overshoot, peel out quickly
+    const t = now / 1000
+    live = live.filter((l) => {
+      if (l.dying) {
+        const p = (t - l.dying) / 0.22
+        if (p >= 1) {
+          stickerGroup.remove(l.mesh)
+          l.mat.dispose()
+          return false
+        }
+        l.mesh.scale.setScalar(Math.max(0.001, 1 - smooth(p)))
+        return true
+      }
+      l.mat.opacity = stickerAlpha
+      const p = Math.min(Math.max((t - l.born - l.delay) / 0.45, 0), 1)
+      const s = p === 0 ? 0.001 : 1 + Math.sin(p * Math.PI) * 0.18 * (1 - p) - (1 - p) * (1 - p) * (1 - p)
+      l.mesh.scale.setScalar(Math.max(0.001, reduce ? 1 : s))
+      return true
+    })
+
+    composer.render(dt)
+    if (visible) raf = requestAnimationFrame(tick)
+  }
+  raf = requestAnimationFrame(tick)
+  onReady()
+
+  return {
+    setProgress: (v) => (k = v),
+    setStickers,
+    setMobile: (m) => (mobile = m),
+    dispose: () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('pointermove', onPointer)
+      document.removeEventListener('visibilitychange', onVis)
+      composer.dispose()
+      renderer.dispose()
+    },
+  }
+}

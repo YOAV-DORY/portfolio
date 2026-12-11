@@ -62,6 +62,8 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
   let vel = 0
   let lastVel = NaN
   let lastE = -1
+  let bandW: number[] = []
+  let bandVh = 0
   let drift = 0
 
   const frame = (y: number, vh: number) => {
@@ -114,10 +116,15 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
 
     // the marquee bands: carried by the scroll, pushed harder by its speed
     if (opts.reduce) return
-    drift += opts.reduce ? 0 : 0.6 + Math.abs(vel) * 0.9
+    // the bands only move while the page does, so nothing keeps sliding while someone reads
+    drift += Math.abs(vel) * 0.9
+    if (!bandW.length || bandVh !== vh) {
+      bandVh = vh
+      bandW = marquee.map((row) => row.scrollWidth / 2 || 1)
+    }
     marquee.forEach((row, i) => {
       const dir = i % 2 ? 1 : -1
-      const w = row.scrollWidth / 2 || 1
+      const w = bandW[i]
       const x = ((((y * 0.6 + drift) * dir) % w) + w) % w
       row.style.transform = `translate3d(${(-x).toFixed(1)}px,0,0) skewX(${clamp(vel * -0.25 * dir, -14, 14).toFixed(2)}deg)`
     })
@@ -183,6 +190,9 @@ export function initHover(opts: { reduce: boolean }) {
     const t = el?.closest?.('[data-cursor], a, button')
     const txt = t?.getAttribute('data-cursor') ?? ''
     ring.classList.toggle('is-link', Boolean(t))
+    // over a live scene the ring stays hollow and the word moves aside, so the scene stays in view
+    const lens = Boolean(el?.closest?.('.wk-visual'))
+    ring.classList.toggle('is-lens', lens)
     ring.classList.toggle('has-label', Boolean(txt))
     if (txt) label.textContent = txt
     // the cursor takes the colour of the project under it
@@ -211,6 +221,7 @@ export function initHover(opts: { reduce: boolean }) {
   })
   // a small ink stamp where you click
   on(window, 'pointerdown', (e: PointerEvent) => {
+    if (!(e.target as Element | null)?.closest?.('a, button, [data-cursor]')) return
     const st = document.createElement('i')
     st.className = 'stamp'
     st.setAttribute('aria-hidden', 'true')
@@ -221,6 +232,13 @@ export function initHover(opts: { reduce: boolean }) {
   })
   on(document.documentElement, 'pointerleave', () => {
     m.x = m.y = -100
+    ring.classList.add('is-out')
+    dot.classList.add('is-out')
+    wake()
+  })
+  on(document.documentElement, 'pointerenter', () => {
+    ring.classList.remove('is-out')
+    dot.classList.remove('is-out')
   })
   on(window, 'pointerdown', () => ring.classList.add('is-down'))
   on(window, 'pointerup', () => ring.classList.remove('is-down'))
@@ -228,15 +246,15 @@ export function initHover(opts: { reduce: boolean }) {
   // magnetic elements pull toward the pointer while it is near them
   const mags = Array.from(document.querySelectorAll<HTMLElement>('[data-magnetic], .wk-open, .top-links a, .contact-links a, .resume-cv, .hm-link'))
   // tilting surfaces: follow the pointer in 3D with a moving highlight
-  const tilts = Array.from(document.querySelectorAll<HTMLElement>('.wk-card-cover, .tl-card'))
+  const tilts = Array.from(document.querySelectorAll<HTMLElement>('.wk-card-cover'))
   tilts.forEach((el) => {
     el.classList.add('has-tilt')
     on(el, 'pointermove', (e: PointerEvent) => {
       const r = el.getBoundingClientRect()
       const x = (e.clientX - r.left) / r.width
       const y = (e.clientY - r.top) / r.height
-      el.style.setProperty('--tx', ((y - 0.5) * -10).toFixed(2) + 'deg')
-      el.style.setProperty('--ty', ((x - 0.5) * 12).toFixed(2) + 'deg')
+      el.style.setProperty('--tx', ((y - 0.5) * -6).toFixed(2) + 'deg')
+      el.style.setProperty('--ty', ((x - 0.5) * 8).toFixed(2) + 'deg')
       el.style.setProperty('--gx', (x * 100).toFixed(1) + '%')
       el.style.setProperty('--gy', (y * 100).toFixed(1) + '%')
       el.classList.add('is-tilting')
@@ -248,14 +266,53 @@ export function initHover(opts: { reduce: boolean }) {
     })
   })
 
+  let last = performance.now()
+  let wrapped: HTMLElement | null = null
   function loop() {
     // runs only for a moment after the pointer or the page moves
-    raf = performance.now() < awakeUntil ? requestAnimationFrame(loop) : 0
-    m.rx += (m.x - m.rx) * 0.18
-    m.ry += (m.y - m.ry) * 0.18
-    ring.style.transform = `translate3d(${m.rx.toFixed(1)}px,${m.ry.toFixed(1)}px,0)`
-    dot.style.transform = `translate3d(${m.x}px,${m.y}px,0)`
+    const now = performance.now()
+    raf = now < awakeUntil ? requestAnimationFrame(loop) : 0
+    const dt = Math.min((now - last) / 1000, 0.05)
+    last = now
     const rects = mags.map((el) => el.getBoundingClientRect()) // read everything, then write
+    // the ring wraps the pill the pointer is pulling hardest on, like a selection outline
+    let best = -1
+    let bestK = 0.2
+    let tx = m.x
+    let ty = m.y
+    const a = 1 - Math.pow(0.82, dt * 60) // same trail at 60 or 120 Hz
+    const vx = m.x - m.rx
+    const vy = m.y - m.ry
+    rects.forEach((r, i) => {
+      // inside the pill or within a finger's width of it; nearer the centre wins
+      const pad = 14
+      if (m.x < r.left - pad || m.x > r.right + pad || m.y < r.top - pad || m.y > r.bottom + pad) return
+      const k = 1.2 - Math.hypot(m.x - (r.left + r.width / 2), m.y - (r.top + r.height / 2)) / (r.width + r.height)
+      if (k > bestK) {
+        bestK = k
+        best = i
+      }
+    })
+    if (best >= 0) {
+      const r = rects[best]
+      tx = r.left + r.width / 2 + (m.x - r.left - r.width / 2) * 0.35
+      ty = r.top + r.height / 2 + (m.y - r.top - r.height / 2) * 0.35
+      ring.style.setProperty('--rw', `${(r.width + 12).toFixed(0)}px`)
+      ring.style.setProperty('--rh', `${(r.height + 12).toFixed(0)}px`)
+    }
+    if ((best >= 0 ? mags[best] : null) !== wrapped) {
+      wrapped = best >= 0 ? mags[best] : null
+      ring.classList.toggle('is-wrap', Boolean(wrapped))
+    }
+    m.rx += (tx - m.rx) * a
+    m.ry += (ty - m.ry) * a
+    ring.style.transform = `translate3d(${m.rx.toFixed(1)}px,${m.ry.toFixed(1)}px,0)`
+    // the ring stretches along the way it's moving, like ink being dragged
+    const sp = wrapped ? 0 : Math.min(Math.hypot(vx, vy), 40)
+    ring.style.setProperty('--ang', `${Math.atan2(vy, vx).toFixed(2)}rad`)
+    ring.style.setProperty('--sx', (1 + sp / 120).toFixed(3))
+    ring.style.setProperty('--sy', (1 - sp / 240).toFixed(3))
+    dot.style.transform = `translate3d(${m.x}px,${m.y}px,0)`
     mags.forEach((el, i) => {
       const r = rects[i]
       const cx = r.left + r.width / 2

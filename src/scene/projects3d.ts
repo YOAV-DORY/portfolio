@@ -8,7 +8,15 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
  * scatters and turns away while the next one assembles.
  */
 
-type Part = { group: THREE.Group; mats: Array<{ m: THREE.Material & { opacity: number }; base: number }>; tick: (t: number, dt: number, vis: number) => void; fit?: { centre: THREE.Vector3; radius: number } }
+type Part = { group: THREE.Group; mats: Array<{ m: THREE.Material & { opacity: number }; base: number }>; tick: (t: number, dt: number, vis: number) => void; fit?: { centre: THREE.Vector3; radius: number }; labels?: Label[]; tiltMax?: number }
+// a word pinned to a point in the scene; `facing` hides it when its point turns away (the back of the globe)
+type Label = { obj: THREE.Object3D; text: string | (() => string); tone?: 'ink' | 'tint' | 'red'; facing?: THREE.Object3D; side?: 'l' | 'r' | 'b' }
+const anchor = (parent: THREE.Object3D, x: number, y: number, z: number) => {
+  const o = new THREE.Object3D()
+  o.position.set(x, y, z)
+  parent.add(o)
+  return o
+}
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x))
@@ -59,6 +67,7 @@ function permissionGuard(): Part {
   const edgeMat = track(mats, new THREE.LineBasicMaterial({ color: INK, opacity: 0.45 }), 0.45)
   const chain = new THREE.Group()
   chain.position.set(2.15, -0.9, 0)
+  chain.scale.setScalar(1.2)
   group.add(chain)
   const blocks: THREE.Object3D[] = []
   const stripes: THREE.MeshBasicMaterial[] = []
@@ -88,12 +97,15 @@ function permissionGuard(): Part {
     const verdict = (Math.random() < 0.62 ? 0 : Math.random() < 0.55 ? 1 : 2) as 0 | 1 | 2
     const mat = r?.mat ?? track(mats, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, emissive: '#000000' }), 1)
     const mesh = r?.mesh ?? new THREE.Mesh(reqGeo, mat)
-    if (!r) group.add(mesh)
+    if (!r) {
+      mesh.userData.noShadow = true
+      group.add(mesh)
+    }
     const q: Req = { mesh, mat, t: r ? 0 : Math.random(), verdict, lane: new THREE.Vector3(0, rand(-0.55, 0.55), rand(-0.5, 0.5)), hold: 0 }
     mat.color.set('#ffffff')
     return q
   }
-  for (let i = 0; i < 26; i++) reqs.push(spawn())
+  for (let i = 0; i < 18; i++) reqs.push(spawn())
 
   let pulse = 0
   let head = 0
@@ -106,7 +118,7 @@ function permissionGuard(): Part {
     scan.rotation.x = ring.rotation.x
     rules.forEach((r, i) => {
       const a = t * 0.6 + (i * Math.PI * 2) / 3
-      r.position.set(Math.sin(a) * 0.35, Math.cos(a) * 1.45, Math.cos(a) * 0.9)
+      r.position.set(Math.sin(a) * 0.35, Math.cos(a) * 1.2, Math.cos(a) * 0.8)
       r.rotation.set(a, a * 0.5, 0)
     })
     pulse = Math.max(0, pulse - dt * 2.4)
@@ -131,7 +143,8 @@ function permissionGuard(): Part {
       const before = q.t
       q.t += dt * speed
       // x from -3 to the gate at 0, then on to the chain (allow / ask) or back out (deny)
-      const x = -3.1 + q.t * 6.2
+      const x = -2.0 + q.t * 4.0
+      q.mesh.scale.setScalar(Math.min(1, q.t * 10))
       if (before < 0.5 && q.t >= 0.5) {
         // at the gate: the verdict
         q.mat.color.copy(q.verdict === 0 ? GREEN : q.verdict === 1 ? RED : AMBER)
@@ -170,13 +183,20 @@ function permissionGuard(): Part {
       lastY[i] = y
       b.position.set(0, y, 0)
       b.rotation.y = Math.sin(t * 0.8 + i) * 0.12
-      b.scale.setScalar(Math.min(1, Math.min(y / 0.26, (1.82 - y) / 0.26) + 0.05))
+      const bs = Math.min(1, Math.min(y / 0.26, (1.82 - y) / 0.26) + 0.05)
+      b.scale.setScalar(bs)
+      b.visible = bs > 0.2
     })
   }
   group.rotation.set(0.12, 0.55, 0)
   group.scale.setScalar(0.92)
-  // frame the gate and the log; requests arrive from out of frame
-  return { group, mats, tick, fit: { centre: new THREE.Vector3(0.6, -0.15, 0), radius: 2.25 } }
+  const labels: Label[] = [
+    { obj: anchor(group, -1.75, 0.75, 0), text: 'tool calls', side: 'r' },
+    { obj: anchor(group, 0, 1.3, 0), text: 'policy gate: allow · deny · ask', tone: 'tint' },
+    { obj: anchor(chain, 0.1, 2.15, 0), text: 'audit log, hash-chained' },
+  ]
+  // frame the gate and the log
+  return { group, mats, tick, labels, fit: { centre: new THREE.Vector3(0.45, -0.05, 0), radius: 2.2 } }
 }
 
 // ---------- 02 glassbox: applicants in a glass cube, a decision plane, the reasons as bars ----------
@@ -228,11 +248,11 @@ function glassbox(): Part {
     g.fill()
     return new THREE.CanvasTexture(cv)
   })()
-  const ptsMat = track(mats, new THREE.PointsMaterial({ size: 0.1, vertexColors: true, map: dot, alphaTest: 0.4, opacity: 1 }), 1)
+  const ptsMat = track(mats, new THREE.PointsMaterial({ size: 0.14, vertexColors: true, map: dot, alphaTest: 0.4, opacity: 1 }), 1)
   group.add(new THREE.Points(ptsGeo, ptsMat))
 
   // the cut-off: a level plane at PD 14.3%, with a fine grid
-  const planeMat = track(mats, new THREE.MeshBasicMaterial({ color: '#3c4fc4', side: THREE.DoubleSide, opacity: 0.1, depthWrite: false }), 0.1)
+  const planeMat = track(mats, new THREE.MeshBasicMaterial({ color: '#3c4fc4', side: THREE.DoubleSide, opacity: 0.18, depthWrite: false }), 0.18)
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(S * 2, S * 2), planeMat)
   plane.rotation.x = -Math.PI / 2
   plane.position.y = yOf(CUT)
@@ -240,6 +260,8 @@ function glassbox(): Part {
   const gridMat = track(mats, new THREE.LineBasicMaterial({ color: '#3c4fc4', opacity: 0.35 }), 0.35)
   const grid = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(S * 2, S * 2, 6, 6)), gridMat)
   plane.add(grid)
+  const cutEdge = track(mats, new THREE.LineBasicMaterial({ color: '#c8284c', opacity: 0.9 }), 0.9)
+  plane.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-S, -S, 0), new THREE.Vector3(S, -S, 0), new THREE.Vector3(S, S, 0), new THREE.Vector3(-S, S, 0)]), cutEdge))
   const gridLines: THREE.Vector3[] = []
   for (let i = 1; i < 6; i++) {
     const u = -S + (i * S * 2) / 6
@@ -249,7 +271,7 @@ function glassbox(): Part {
 
   // one applicant's reasons: signed SHAP bars beside the cube, pushing its risk up (red) or down (blue)
   const bars = new THREE.Group()
-  bars.position.set(S + 0.75, 0, 0)
+  bars.position.set(S + 1.35, 0, 0)
   group.add(bars)
   const axisMat = track(mats, new THREE.LineBasicMaterial({ color: '#1c1b18', opacity: 0.5 }), 0.5)
   bars.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.9, 0), new THREE.Vector3(0, 0.9, 0)]), axisMat))
@@ -300,7 +322,14 @@ function glassbox(): Part {
       m.position.x = (shap[i] > 0 ? 1 : -1) * m.scale.x * 0.5
     })
   }
-  return { group, mats, tick }
+  const labels: Label[] = [
+    { obj: anchor(group, -S, yOf(CUT), S), text: '14.3% cut-off', tone: 'red', side: 'l' },
+    { obj: anchor(group, -S, S * 0.92, S), text: 'declined above', tone: 'red', side: 'l' },
+    { obj: anchor(group, -S, -S * 0.92, S), text: 'approved below', tone: 'tint', side: 'l' },
+    { obj: pick, text: () => (pd[target] > CUT ? 'declined' : 'approved'), tone: 'ink', side: 'r' },
+    { obj: anchor(bars, 0, 1.05, 0), text: 'reasons (SHAP)' },
+  ]
+  return { group, mats, tick, labels, tiltMax: 0.12, fit: { centre: new THREE.Vector3(0.3, 0, 0), radius: 3.1 } }
 }
 
 // ---------- 03 EastWire: a dotted globe, 170 cities in four countries, stories flowing to the wire ----------
@@ -316,7 +345,7 @@ function eastwire(): Part {
   const globe = new THREE.Group()
   group.add(globe)
   // fibonacci dot shell
-  const D = 1600
+  const D = 2600
   const gp = new Float32Array(D * 3)
   for (let i = 0; i < D; i++) {
     const y = 1 - (i / (D - 1)) * 2
@@ -324,9 +353,24 @@ function eastwire(): Part {
     const th = i * Math.PI * (3 - Math.sqrt(5))
     gp.set([Math.cos(th) * r * R, y * R, Math.sin(th) * r * R], i * 3)
   }
+  // the four countries read darker on the shell, in rough boxes of latitude and longitude
+  const boxes = [[18, 46, 97, 123], [8, 31, 68, 89], [34, 38.6, 126, 129.6], [31, 45.5, 129.5, 146]]
+  const gc = new Float32Array(D * 3)
+  const inkC = new THREE.Color('#1c1b18')
+  const faint = new THREE.Color('#c9c2b5')
+  for (let i = 0; i < D; i++) {
+    const x = gp[i * 3], y = gp[i * 3 + 1], z = gp[i * 3 + 2]
+    const lat = THREE.MathUtils.radToDeg(Math.asin(y / R))
+    const lon = THREE.MathUtils.radToDeg(Math.atan2(z, -x)) - 180
+    const L = lon < -180 ? lon + 360 : lon
+    const inside = boxes.some(([a, b, c, d]) => lat >= a && lat <= b && L >= c && L <= d)
+    const cc = inside ? inkC : faint
+    gc.set([cc.r, cc.g, cc.b], i * 3)
+  }
   const gGeo = new THREE.BufferGeometry()
   gGeo.setAttribute('position', new THREE.BufferAttribute(gp, 3))
-  const gMat = track(mats, new THREE.PointsMaterial({ color: '#1c1b18', size: 0.03, opacity: 0.6, depthWrite: false }), 0.6)
+  gGeo.setAttribute('color', new THREE.BufferAttribute(gc, 3))
+  const gMat = track(mats, new THREE.PointsMaterial({ vertexColors: true, size: 0.032, opacity: 0.85, depthWrite: false }), 0.85)
   globe.add(new THREE.Points(gGeo, gMat))
   // a few graticule rings, so the sphere reads as round
   const gratMat = track(mats, new THREE.LineBasicMaterial({ color: '#c8284c', opacity: 0.16 }), 0.16)
@@ -340,7 +384,7 @@ function eastwire(): Part {
     ring.rotation.y = (k * Math.PI) / 6
     globe.add(ring)
   }
-  const coreMat = track(mats, new THREE.MeshStandardMaterial({ color: '#f1ebe0', roughness: 0.9, opacity: 0.95 }), 0.95)
+  const coreMat = track(mats, new THREE.MeshStandardMaterial({ color: '#f1ebe0', roughness: 0.9, opacity: 1 }), 1)
   globe.add(new THREE.Mesh(new THREE.SphereGeometry(R * 0.985, 48, 32), coreMat))
 
   // cities: real anchors per country, with neighbours around them, 170 in all
@@ -364,7 +408,10 @@ function eastwire(): Part {
 
   // face the region at rest: turn the globe so the cities' centre looks at the camera, a little above centre
   const centre = cities.reduce((a, c) => a.add(c), new THREE.Vector3()).normalize()
-  globe.quaternion.setFromUnitVectors(centre, new THREE.Vector3(-0.14, 0.1, 1).normalize())
+  // yaw the region's longitude to the front, then tip its latitude down, so north stays up
+  const yaw = Math.atan2(centre.x, centre.z)
+  const flat = Math.hypot(centre.x, centre.z)
+  globe.rotation.set(Math.atan2(centre.y, flat) - 0.12, -yaw - 0.16, 0, 'XYZ')
   const spin = new THREE.Group()
   group.remove(globe)
   spin.add(globe)
@@ -372,7 +419,7 @@ function eastwire(): Part {
   // the wire: a hub above the region; arcs from cities up to it, with stories travelling along them
   // the hub sits off the globe, up and to the right, so every arc reads on its way in
   globe.updateMatrixWorld(true)
-  const hub = globe.worldToLocal(new THREE.Vector3(R * 0.55, R * 1.22, R * 0.55))
+  const hub = globe.worldToLocal(new THREE.Vector3(R * 1.2, R * 0.95, R * 0.35))
   const hubMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), track(mats, new THREE.MeshStandardMaterial({ color: '#c8284c', roughness: 0.3 }), 1))
   hubMesh.position.copy(hub)
   globe.add(hubMesh)
@@ -384,10 +431,11 @@ function eastwire(): Part {
   for (let i = 0; i < 26; i++) {
     const from = cities[Math.floor((i / 26) * cities.length)]
     const mid = from.clone().add(hub).multiplyScalar(0.5)
-    mid.setLength(Math.max(mid.length(), R) * 1.3)
+    mid.setLength(Math.max(mid.length(), R) * 1.18)
     const curve = new THREE.QuadraticBezierCurve3(from, mid, hub)
     globe.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(32)), arcMat))
     const mesh = new THREE.Mesh(sGeo, sMat)
+    mesh.userData.noShadow = true
     globe.add(mesh)
     stories.push({ curve, mesh, t: Math.random(), speed: rand(0.25, 0.5) })
   }
@@ -395,7 +443,7 @@ function eastwire(): Part {
   const ringMat = track(mats, new THREE.MeshBasicMaterial({ color: '#ff5f7e', side: THREE.DoubleSide, opacity: 0.6 }), 0.6)
   const rings: Array<{ m: THREE.Mesh; t: number }> = []
   for (let i = 0; i < 8; i++) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.045, 24), ringMat)
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.045, 24), track(mats, ringMat.clone(), 0.6))
     globe.add(m)
     rings.push({ m, t: Math.random() })
   }
@@ -413,26 +461,47 @@ function eastwire(): Part {
         r.m.position.copy(s.curve.v0)
         r.m.lookAt(0, 0, 0)
       }
-      s.mesh.position.copy(s.curve.getPoint(s.t))
+      s.curve.getPoint(s.t, s.mesh.position)
+      s.mesh.scale.setScalar(1 - s.t * 0.55)
     }
     for (const r of rings) {
       r.t = Math.min(r.t + dt * 0.9, 1)
       r.m.scale.setScalar(1 + r.t * 3)
-      ;(r.m.material as THREE.MeshBasicMaterial).opacity = 0.6 // shared material; fade carried by scale
+      ;(r.m.material as THREE.MeshBasicMaterial).opacity *= 1 - r.t
       r.m.visible = r.t < 1
     }
   }
-  return { group, mats, tick, fit: { centre: new THREE.Vector3(0.15, 0.35, 0), radius: R * 1.5 } }
+  const country = (la: number, lo: number, text: string, side: Label['side']) => {
+    const o = anchor(globe, 0, 0, 0)
+    o.position.copy(ll(la, lo, R * 1.02))
+    return { obj: o, text, facing: globe, side }
+  }
+  const labels: Label[] = [
+    country(31, 106, 'China', 'b'),
+    country(21, 78, 'India', 'l'),
+    country(36.5, 127.8, 'South Korea', undefined),
+    country(36, 139, 'Japan', 'r'),
+    { obj: hubMesh, text: 'the wire · source kept', tone: 'red' },
+  ]
+  return { group, mats, tick, labels, fit: { centre: new THREE.Vector3(0.35, 0.3, 0), radius: R * 1.55 } }
 }
 
 export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElement[], opts: { reduce: boolean }) {
+  const fadingShadow = () => {
+    const m = new THREE.ShadowMaterial({ opacity: 0.16 })
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec2 vFloor;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFloor = position.xy;')
+      sh.fragmentShader = 'varying vec2 vFloor;\n' + sh.fragmentShader.replace('#include <fog_fragment>', 'gl_FragColor.a *= 1.0 - smoothstep(1.1, 3.3, length(vFloor));\n  #include <fog_fragment>')
+    }
+    return m
+  }
   const coarse = window.matchMedia('(pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.25 : 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.25 : 1.5))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NeutralToneMapping
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.VSMShadowMap
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap
   const pmrem = new THREE.PMREMGenerator(renderer)
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
   renderer.autoClear = false
@@ -448,9 +517,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     const key = new THREE.DirectionalLight('#fff1de', 2.2)
     key.position.set(-3, 5, 4)
     key.castShadow = true
-    key.shadow.mapSize.set(1024, 1024)
-    key.shadow.radius = 10
-    key.shadow.blurSamples = 16
+    key.shadow.mapSize.setScalar(coarse ? 512 : 1024)
     const sc = key.shadow.camera as THREE.OrthographicCamera
     sc.left = sc.bottom = -4
     sc.right = sc.top = 4
@@ -464,10 +531,13 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     holder.add(p.group)
     scene.add(holder)
     p.group.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = true
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      const mat = m.material as THREE.Material & { opacity: number }
+      m.castShadow = !o.userData.noShadow && mat.depthWrite !== false && mat.opacity >= 0.5
     })
-    // a floor that only shows the shadow, so each scene stands on the card
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.09 }))
+    // a round floor that only shows the shadow and fades out before the edge of the card
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 48), fadingShadow())
     floor.rotation.x = -Math.PI / 2
     floor.position.y = -1.85
     floor.receiveShadow = true
@@ -475,6 +545,47 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60)
     return { scene, holder, camera, hover: 0, radius: 0, centre: new THREE.Vector3() }
   })
+
+  // labels: plain DOM words over each slot, moved to their projected points every frame
+  // one layer over the canvas, so words can sit on top of what the scenes draw
+  const layer = document.createElement('div')
+  layer.className = 'wk-labels'
+  layer.setAttribute('aria-hidden', 'true')
+  canvas.after(layer)
+  const labelEls = parts.map((p) =>
+    (p.labels ?? []).map((l) => {
+      const el = document.createElement('span')
+      el.className = `wk-label wk-label-${l.tone ?? 'ink'} wk-label-${l.side ?? 'c'}`
+      if (typeof l.text === 'string') el.textContent = l.text
+      layer.appendChild(el)
+      return el
+    }),
+  )
+  const lp = new THREE.Vector3()
+  const lc = new THREE.Vector3()
+  const placeLabels = (i: number, cam: THREE.PerspectiveCamera, ox: number, oy: number, w: number, h: number, vis: number) => {
+    const ls = parts[i].labels
+    if (!ls) return
+    ls.forEach((l, k) => {
+      const el = labelEls[i][k]
+      l.obj.getWorldPosition(lp)
+      let o = vis > 0.6 ? (vis - 0.6) / 0.4 : 0
+      if (l.facing) {
+        // hide a label whose point has turned to the far side
+        l.facing.getWorldPosition(lc)
+        const n = lp.clone().sub(lc).normalize()
+        const toCam = cam.position.clone().sub(lp).normalize()
+        o *= Math.min(1, Math.max(0, n.dot(toCam) * 4 - 0.4))
+      }
+      lp.project(cam)
+      if (typeof l.text === 'function') {
+        const tx = l.text()
+        if (el.textContent !== tx) el.textContent = tx
+      }
+      el.style.transform = `translate3d(${(ox + ((lp.x + 1) / 2) * w).toFixed(1)}px, ${(oy + ((1 - lp.y) / 2) * h).toFixed(1)}px, 0)`
+      el.style.opacity = o.toFixed(2)
+    })
+  }
 
   let visible = false
   const pointer = { x: 0, y: 0, sx: 0, sy: 0, cx: -1e4, cy: -1e4 }
@@ -525,17 +636,27 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       // sideways speed of the card, for a lean into the motion
       vel[i] += ((r.left - lastX[i]) / Math.max(dt, 0.001) / 2400 - vel[i]) * 0.15
       lastX[i] = r.left
-      if (x > cw || x + r.width < 0 || r.width < 2) return
+      if (x > cw || x + r.width < 0 || r.width < 2) {
+        labelEls[i].forEach((el) => (el.style.opacity = '0'))
+        return
+      }
       const v = views[i]
       const inside = coarse ? vis0(d) > 0.9 : pointer.cx > r.left && pointer.cx < r.right && pointer.cy > r.top && pointer.cy < r.bottom
       v.hover += ((inside ? 1 : 0) - v.hover) * 0.08
       const vis = 1 - ease(Math.min(Math.max(Math.abs(d) - 0.15, 0) / 0.9, 1))
-      for (const { m, base } of p.mats) m.opacity = base * (0.25 + 0.75 * vis)
+      // only blend while fading; settled, the solid parts draw as opaque and sort cleanly
+      const fading = vis < 0.995
+      for (const { m, base } of p.mats) {
+        m.opacity = base * (0.25 + 0.75 * vis)
+        if (base >= 1 && m.transparent !== fading) m.transparent = fading
+      }
       // arriving from the right the scene turns in and assembles; leaving left it turns away
       const touchSwing = coarse ? Math.sin(window.scrollY / 600 + i) * 0.6 : 0
       const lx = coarse ? touchSwing : inside ? ((pointer.cx - r.left) / r.width) * 2 - 1 : pointer.sx * 0.4
       const ly = coarse ? 0 : inside ? ((pointer.cy - r.top) / r.height) * 2 - 1 : pointer.sy * 0.4
-      v.holder.rotation.set(ly * 0.25 + d * 0.3, lx * 0.38 - d * 1.5 + vel[i] * 0.6, d * 0.2 - vel[i] * 0.25)
+      const tx = ly * 0.25 + d * 0.3
+      const tm = p.tiltMax ?? 9
+      v.holder.rotation.set(Math.max(-tm, Math.min(tm, tx)), lx * 0.38 - d * 1.5 + vel[i] * 0.6, d * 0.2 - vel[i] * 0.25)
       v.holder.position.set(0, -Math.abs(d) * 0.4, -Math.abs(d) * 3)
       v.holder.scale.setScalar((0.82 + 0.18 * vis) * (1 + v.hover * 0.08))
       // hovering slows the scene down, so one request, applicant or story can be followed
@@ -569,6 +690,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       renderer.setViewport(x, ch - y - r.height, r.width, r.height)
       renderer.setScissor(x, ch - y - r.height, r.width, r.height)
       renderer.render(v.scene, v.camera)
+      placeLabels(i, v.camera, x, y, r.width, r.height, vis)
     })
   }
   raf = requestAnimationFrame(loop)
@@ -577,6 +699,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     setVisible(v: boolean) {
       if (v && !visible) clock.getDelta()
       visible = v
+      layer.style.visibility = v ? '' : 'hidden'
       if (!v) {
         renderer.setScissorTest(false)
         renderer.clear()
@@ -587,6 +710,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       ro.disconnect()
       window.removeEventListener('pointermove', onMove)
       renderer.dispose()
+      layer.remove()
     },
   }
 }

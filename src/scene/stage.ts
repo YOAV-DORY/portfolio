@@ -35,7 +35,7 @@ export type StageApi = {
 
 const IMG = 800 // source photo size
 const EXT = 0.55 // the shirt runs this far below the photo (relief units), so it leaves the frame
-const SEG_X = 360
+const SEG_X = 260
 const DEPTH_SCALE = 0.36
 /** Inflation: radius (relief units) over which the edge rounds off, and how far it pushes out. */
 const ROUND_R = 0.17
@@ -183,10 +183,17 @@ function sampleDepth(d: Depth, u: number, v: number) {
 
 const vert = /* glsl */ `
   varying vec2 vUv;
+  #ifdef BACK
+    attribute vec2 uvIn;
+    varying vec2 vUvIn;
+  #endif
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     vUv = uv;
+    #ifdef BACK
+      vUvIn = uvIn;
+    #endif
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vView = -mv.xyz;
     vNormal = normalize(normalMatrix * normal);
@@ -205,10 +212,15 @@ const frag = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormal;
   varying vec3 vView;
+  #ifdef BACK
+    varying vec2 vUvIn;
+  #endif
   void main() {
     vec2 uv = vec2(vUv.x, clamp(vUv.y, 0.0, 0.999));
     float m = texture2D(uMask, uv).r;
-    if (m < 0.5) discard;
+    #ifndef WALL
+      if (m < 0.5) discard;
+    #endif
     vec3 col = texture2D(uMap, uv).rgb;
     // Below the photo's row 660 (arms, the frame's edge) the shirt is carried on from that row,
     // blurred sideways so it reads as cloth rather than stretched pixels.
@@ -222,7 +234,10 @@ const frag = /* glsl */ `
     }
     #ifdef BACK
       // the far side: the same colours, softened and in shade
-      col = min(texture2D(uMap, uv).rgb, vec3(0.55)) * 0.7;
+      // the far side carries the colours of the edge it continues (hair round the head, shirt round
+      // the body), slightly blurred and in shade, so a turned figure shows a side, not a grey slab
+      col = texture2D(uMap, vec2(vUvIn.x, clamp(vUvIn.y, 0.0, 0.999)), 1.5).rgb;
+      col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.6) * 0.72; // richer, like a painted side
     #endif
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
@@ -312,6 +327,20 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   }
   const backZ = (u: number, v: number) => -roundAt(u, v) * BACK_PUFF
 
+  // Where a grid cell straddles the silhouette, the cut falls mid-cell. Outside vertices take the
+  // other shell's depth from just inside, so both shells are cut at the same height and meet:
+  // no gap shows between them when the figure turns.
+  const cellPx = dist.w / SEG_X
+  const ge = 1.5 / dist.w
+  const inward = (u: number, v: number): [number, number] => {
+    const vv = Math.min(v, 0.999)
+    const gx = sampleDepth(dist, u + ge, vv) - sampleDepth(dist, u - ge, vv)
+    const gy = sampleDepth(dist, u, vv + ge) - sampleDepth(dist, u, vv - ge)
+    const gl = Math.hypot(gx, gy) || 1
+    const push = (cellPx * 1.5) / dist.w
+    return [u + (gx / gl) * push, v + (gy / gl) * push]
+  }
+
   const map = new THREE.Texture(photo)
   map.colorSpace = THREE.SRGBColorSpace
   map.flipY = false
@@ -344,16 +373,30 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
 
   // Back shell: the same grid pushed backwards and wound the other way, so turning the figure
   // shows a closed, rounded body instead of a paper edge.
-  const backGeo = new THREE.PlaneGeometry(1, H, Math.round(SEG_X / 2), Math.round(segY / 2))
+  const backGeo = new THREE.PlaneGeometry(1, H, SEG_X, segY)
   backGeo.translate(0, 0.5 - H / 2, 0)
   {
     const bp = backGeo.attributes.position as THREE.BufferAttribute
     const bu = backGeo.attributes.uv as THREE.BufferAttribute
+    // Each back vertex also gets a colour point pulled a little way inside the silhouette, so the
+    // turned side takes the hair or shirt colour instead of the photo's light edge pixels.
+    const inner = new Float32Array(bp.count * 2)
+    const e = 1.5 / dist.w
+    const D0 = dist.w * 0.035
     for (let i = 0; i < bp.count; i++) {
       const u = bp.getX(i) + 0.5, v = 0.5 - bp.getY(i)
       bu.setXY(i, u, v)
       bp.setZ(i, backZ(u, v))
+      const vv = Math.min(v, 0.999)
+      const dd = sampleDepth(dist, u, vv)
+      const gx = sampleDepth(dist, u + e, vv) - sampleDepth(dist, u - e, vv)
+      const gy = sampleDepth(dist, u, vv + e) - sampleDepth(dist, u, vv - e)
+      const gl = Math.hypot(gx, gy) || 1
+      const push = Math.max(0, D0 - dd) / dist.w
+      inner[i * 2] = u + (gx / gl) * push
+      inner[i * 2 + 1] = v + (gy / gl) * push
     }
+    backGeo.setAttribute('uvIn', new THREE.BufferAttribute(inner, 2))
     const idx = backGeo.index!.array as Uint16Array | Uint32Array
     for (let i = 0; i < idx.length; i += 3) {
       const t = idx[i + 1]
@@ -386,8 +429,63 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   backMat.uniforms.uAO.value = reliefMat.uniforms.uAO.value
   backMat.defines = { BACK: 1 }
   const back = new THREE.Mesh(backGeo, backMat)
+
+  // The side wall: marching squares round the silhouette, and for every edge piece a quad from the
+  // front shell's cut down to the back shell's, so a turned figure shows a closed side, never a gap.
+  const wallGeo = (() => {
+    const NU = 240
+    const NV = Math.round(NU * H)
+    const f = (u: number, v: number) => sampleDepth(dist, u, Math.min(v, 0.999)) - 0.5
+    const P: number[] = [], UV: number[] = [], UVI: number[] = [], N: number[] = []
+    const pt = (u0: number, v0: number, a: number, u1: number, v1: number, b: number): [number, number] => {
+      const t = a / (a - b)
+      return [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t]
+    }
+    const quad = (p: [number, number], q: [number, number]) => {
+      const [pu, pv] = inward(p[0], p[1])
+      const [qu, qv] = inward(q[0], q[1])
+      const pf = frontZ(pu, pv), pb = backZ(pu, pv), qf = frontZ(qu, qv), qb = backZ(qu, qv)
+      const px = p[0] - 0.5, py = 0.5 - p[1], qx = q[0] - 0.5, qy = 0.5 - q[1]
+      // outward normal in the image plane
+      let nx = qy - py, ny = -(qx - px)
+      const cu = (pu + qu) / 2 - (p[0] + q[0]) / 2, cv = (pv + qv) / 2 - (p[1] + q[1]) / 2
+      if (nx * -cu + ny * cv > 0) { nx = -nx; ny = -ny } // point away from the inside
+      const nl = Math.hypot(nx, ny) || 1
+      const tri = [[px, py, pf, p, [pu, pv]], [px, py, pb, p, [pu, pv]], [qx, qy, qf, q, [qu, qv]], [qx, qy, qf, q, [qu, qv]], [px, py, pb, p, [pu, pv]], [qx, qy, qb, q, [qu, qv]]] as const
+      for (const [x, y, z, uv, ui] of tri) {
+        P.push(x, y, z)
+        UV.push(uv[0], uv[1])
+        UVI.push(ui[0], ui[1])
+        N.push(nx / nl, ny / nl, 0)
+      }
+    }
+    for (let j = 0; j < NV; j++) {
+      for (let i = 0; i < NU; i++) {
+        const u0 = i / NU, u1 = (i + 1) / NU, v0 = j / NU, v1 = (j + 1) / NU
+        const a = f(u0, v0), b = f(u1, v0), c = f(u1, v1), d = f(u0, v1)
+        const e: Array<[number, number]> = []
+        if ((a > 0) !== (b > 0)) e.push(pt(u0, v0, a, u1, v0, b))
+        if ((b > 0) !== (c > 0)) e.push(pt(u1, v0, b, u1, v1, c))
+        if ((c > 0) !== (d > 0)) e.push(pt(u1, v1, c, u0, v1, d))
+        if ((d > 0) !== (a > 0)) e.push(pt(u0, v1, d, u0, v0, a))
+        if (e.length >= 2) quad(e[0], e[1])
+        if (e.length === 4) quad(e[2], e[3])
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2))
+    g.setAttribute('uvIn', new THREE.Float32BufferAttribute(UVI, 2))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3))
+    return g
+  })()
+  const wallMat = backMat.clone()
+  wallMat.uniforms = backMat.uniforms
+  wallMat.defines = { BACK: 1, WALL: 1 }
+  wallMat.side = THREE.DoubleSide
+  const wall = new THREE.Mesh(wallGeo, wallMat)
   const figure = new THREE.Group()
-  figure.add(back, relief)
+  figure.add(back, wall, relief)
   scene.add(figure)
 
   // Everything is framed relative to the face.
@@ -548,7 +646,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     // sway keeps it alive when nothing moves.
     const idle = reduce ? 0 : Math.sin(now / 2600) * 2.2
     const kick = Math.max(-12, Math.min(12, vel * 0.5))
-    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 16 + idle + kick + (1 - intro) * -24)
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 20 + idle + kick + (1 - intro) * -24)
     const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 8 + (1 - intro) * 10 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
     // the key light follows the pointer a little, so the shading moves across the face
     keyDir.set(-0.55 + pointer.sx * 0.5, 0.6 - pointer.sy * 0.3, 0.75)

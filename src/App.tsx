@@ -6,6 +6,7 @@ import { Contact } from './ui/Contact'
 import { Resume } from './ui/Resume'
 import { ProjectDetail, Works } from './ui/Works'
 import { startGrain } from './scene/grain'
+import { createMotion, initHover } from './ui/motion'
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 const ramp = (v: number, a: number, b: number) => clamp01((v - a) / (b - a))
@@ -30,6 +31,34 @@ function Hero() {
         </span>
       </div>
     </section>
+  )
+}
+
+// Two bands of words between the CV and the projects, carried sideways by the scroll.
+function Marquee() {
+  const rows = [
+    ['AI', 'Security', 'Data', 'Product', 'Full stack'],
+    ['PermissionGuard', 'glassbox', 'EastWire', 'Reichman', 'Paratroopers'],
+  ]
+  return (
+    <div className="marquee" aria-hidden="true">
+      {rows.map((r, i) => (
+        <div className={`marquee-band${i % 2 ? ' is-alt' : ''}`} key={i}>
+          <div className="marquee-row" data-marquee-row>
+            {[0, 1].map((k) => (
+              <span className="marquee-set" key={k}>
+                {r.map((w) => (
+                  <span className="marquee-word" key={w}>
+                    {w}
+                    <i>✦</i>
+                  </span>
+                ))}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -148,15 +177,17 @@ export default function App() {
       // hero: About blurs, fades and drifts up (Sen's timing: from 60% of the viewport to the top)
       const p = ramp(y, 0, vh * 0.6)
       const fade = ramp(p, 0, 0.5)
-      about.style.opacity = String(1 - fade)
-      about.style.filter = fade > 0.001 ? `blur(${(fade * 16).toFixed(2)}px)` : 'none'
+      body.style.opacity = String(1 - fade)
+      body.style.filter = fade > 0.001 ? `blur(${(fade * 16).toFixed(2)}px)` : 'none'
+      about.style.visibility = p >= 1 ? 'hidden' : ''
       title.style.transform = `translateY(${(-96 * p).toFixed(1)}px)`
-      title.style.letterSpacing = `${(0.01 + 0.41 * p).toFixed(3)}em`
       body.style.transform = `translateY(${(-52 * p).toFixed(1)}px)`
       cue.style.opacity = String(1 - ramp(y, 0, 160))
       const chromeO = 1 - ramp(y, 0, 280)
       chrome.style.opacity = String(chromeO)
       links.classList.toggle('is-on', chromeO < 0.05)
+
+      motion.frame(y, vh)
 
       // gallery: sideways travel, progress bar
       const g = gallery.getBoundingClientRect()
@@ -211,6 +242,8 @@ export default function App() {
     document.addEventListener('click', onClick)
 
     if (grainRef.current) stopGrain = startGrain(grainRef.current)
+    const motion = createMotion({ reduce, velocity: () => lenis?.velocity ?? 0 })
+    const stopHover = initHover({ reduce })
 
     const stageEl = stageRef.current!
     const supportsGL = (() => {
@@ -259,6 +292,7 @@ export default function App() {
       stopGrain()
       api?.dispose()
       scenes?.dispose()
+      stopHover()
     }
   }, [])
 
@@ -297,6 +331,7 @@ export default function App() {
       <main className="content">
         <Hero />
         <Resume />
+        <Marquee />
         <Works onOpen={setOpenId} />
         <Contact />
       </main>

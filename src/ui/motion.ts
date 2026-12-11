@@ -1,0 +1,232 @@
+/**
+ * Scroll-driven motion and pointer effects, on top of the stage's camera choreography.
+ * Everything here writes CSS variables or transforms from one per-frame call; the stylesheet
+ * turns the variables into motion. Under prefers-reduced-motion only the end states are set.
+ */
+
+const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b)
+const ramp = (v: number, a: number, b: number) => clamp((v - a) / (b - a), 0, 1)
+
+/** Wrap each letter of a heading in a span (screen readers keep the whole word via aria-label). */
+export function splitLetters(el: HTMLElement) {
+  if (el.dataset.split) return Array.from(el.querySelectorAll<HTMLElement>('.ch'))
+  el.dataset.split = '1'
+  const text = el.textContent ?? ''
+  el.setAttribute('aria-label', text)
+  el.textContent = ''
+  const out: HTMLElement[] = []
+  let i = 0
+  for (const word of text.split(/(\s+)/)) {
+    if (!word) continue
+    if (/^\s+$/.test(word)) {
+      el.append(' ')
+      continue
+    }
+    const w = document.createElement('span')
+    w.className = 'wd'
+    w.setAttribute('aria-hidden', 'true')
+    for (const c of word) {
+      const s = document.createElement('span')
+      s.className = 'ch'
+      s.textContent = c
+      s.style.setProperty('--i', String(i++))
+      w.append(s)
+      out.push(s)
+    }
+    el.append(w)
+  }
+  el.style.setProperty('--n', String(i))
+  return out
+}
+
+// fixed pseudo-random scatter per letter, so the explosion looks the same every time
+const seed = (i: number, k: number) => {
+  const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+export function createMotion(opts: { reduce: boolean; velocity: () => number }) {
+  const q = <T extends Element>(s: string) => Array.from(document.querySelectorAll<T>(s))
+  const heroLetters = splitLetters(document.querySelector<HTMLElement>('[data-about-title]')!)
+  q<HTMLElement>('.tl-place, .resume-title, .contact-title, .wk-card-title').forEach((el) => {
+    // keep the italic serif half of project titles intact: split only plain text nodes' parents
+    if (el.classList.contains('wk-card-title')) return
+    splitLetters(el)
+  })
+  const entries = q<HTMLElement>('.tl-entry')
+  const resumeHead = document.querySelector<HTMLElement>('.resume-head')
+  const contact = document.querySelector<HTMLElement>('.contact-card')
+  const marquee = q<HTMLElement>('[data-marquee-row]')
+  const root = document.documentElement
+  let vel = 0
+  let drift = 0
+
+  const frame = (y: number, vh: number) => {
+    // smoothed scroll speed, signed, in px per frame
+    const raw = opts.reduce ? 0 : opts.velocity()
+    vel += (clamp(raw, -80, 80) - vel) * 0.12
+    root.style.setProperty('--vel', vel.toFixed(3))
+    root.style.setProperty('--skew', `${clamp(vel * -0.12, -6, 6).toFixed(3)}deg`)
+
+    // hero: the title's letters blow apart in depth as you leave the hero
+    const p = opts.reduce ? 0 : ramp(y, 0, vh * 0.7)
+    const e = p * p * (3 - 2 * p)
+    heroLetters.forEach((s, i) => {
+      if (e < 0.001) {
+        s.style.transform = ''
+        s.style.opacity = ''
+        return
+      }
+      const dx = (seed(i, 1) - 0.5) * 520
+      const dy = -seed(i, 2) * 260 - 60
+      const dz = seed(i, 3) * 900 + 200
+      const r = (seed(i, 4) - 0.5) * 220
+      s.style.transform = `translate3d(${(dx * e).toFixed(1)}px,${(dy * e).toFixed(1)}px,${(dz * e).toFixed(1)}px) rotateX(${(r * e).toFixed(1)}deg) rotateY(${(-r * 0.7 * e).toFixed(1)}deg)`
+      s.style.opacity = String(1 - ramp(e, 0.35, 1))
+    })
+
+    // CV: each entry flips up into place as it reaches the reading line, and peels away above it
+    entries.forEach((el) => {
+      const r = el.getBoundingClientRect()
+      const inn = opts.reduce ? 1 : ramp(r.top, vh * 0.98, vh * 0.42)
+      const out = opts.reduce ? 0 : ramp(r.top, vh * 0.02, -vh * 0.55)
+      el.style.setProperty('--in', inn.toFixed(3))
+      el.style.setProperty('--out', out.toFixed(3))
+    })
+    if (resumeHead) {
+      const r = resumeHead.getBoundingClientRect()
+      resumeHead.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, vh * 0.5)).toFixed(3))
+    }
+    if (contact) {
+      const r = contact.getBoundingClientRect()
+      contact.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, vh * 0.35)).toFixed(3))
+    }
+
+    // the marquee bands: carried by the scroll, pushed harder by its speed
+    drift += opts.reduce ? 0 : 0.6 + Math.abs(vel) * 0.9
+    marquee.forEach((row, i) => {
+      const dir = i % 2 ? 1 : -1
+      const w = row.scrollWidth / 2 || 1
+      const x = ((((y * 0.6 + drift) * dir) % w) + w) % w
+      row.style.transform = `translate3d(${(-x).toFixed(1)}px,0,0) skewX(${clamp(vel * -0.25 * dir, -14, 14).toFixed(2)}deg)`
+    })
+  }
+  return { frame }
+}
+
+/** Cursor ring, magnetic buttons, tilting covers with glare, numbers that scramble on hover. */
+export function initHover(opts: { reduce: boolean }) {
+  const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  const offs: Array<() => void> = []
+  const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, k: K | string, f: (e: never) => void) => {
+    t.addEventListener(k, f as EventListener, { passive: true })
+    offs.push(() => t.removeEventListener(k, f as EventListener))
+  }
+
+  // number scramble: digits roll through random values, then land on the real figure
+  const scramble = (el: HTMLElement) => {
+    if (opts.reduce || el.dataset.rolling) return
+    const final = el.dataset.final ?? el.textContent ?? ''
+    el.dataset.final = final
+    el.dataset.rolling = '1'
+    const t0 = performance.now()
+    const step = (t: number) => {
+      const k = (t - t0) / 650
+      if (k >= 1) {
+        el.textContent = final
+        delete el.dataset.rolling
+        return
+      }
+      const settled = Math.floor(k * final.length)
+      el.textContent = Array.from(final)
+        .map((c, i) => (i < settled || !/\d/.test(c) ? c : String(Math.floor(Math.random() * 10))))
+        .join('')
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  document.querySelectorAll<HTMLElement>('.wk-line').forEach((row) => {
+    const num = row.querySelector<HTMLElement>('.wk-line-num')
+    if (num) on(row, 'pointerenter', () => scramble(num))
+  })
+
+  if (!fine || opts.reduce) return () => offs.forEach((f) => f())
+
+  // the cursor: a dot that tracks exactly and a ring that trails, growing over anything clickable
+  const ring = document.createElement('div')
+  ring.className = 'cursor-ring'
+  ring.setAttribute('aria-hidden', 'true')
+  ring.innerHTML = '<span class="cursor-label"></span>'
+  const dot = document.createElement('div')
+  dot.className = 'cursor-dot'
+  dot.setAttribute('aria-hidden', 'true')
+  document.body.append(ring, dot)
+  document.documentElement.classList.add('has-cursor')
+  const label = ring.firstElementChild as HTMLElement
+  const m = { x: -100, y: -100, rx: -100, ry: -100 }
+  let raf = 0
+  on(window, 'pointermove', (e: PointerEvent) => {
+    m.x = e.clientX
+    m.y = e.clientY
+    const t = (e.target as Element | null)?.closest?.('[data-cursor], a, button')
+    const txt = t?.getAttribute('data-cursor') ?? ''
+    ring.classList.toggle('is-link', Boolean(t))
+    ring.classList.toggle('has-label', Boolean(txt))
+    if (txt) label.textContent = txt
+  })
+  on(document.documentElement, 'pointerleave', () => {
+    m.x = m.y = -100
+  })
+  on(window, 'pointerdown', () => ring.classList.add('is-down'))
+  on(window, 'pointerup', () => ring.classList.remove('is-down'))
+
+  // magnetic elements pull toward the pointer while it is near them
+  const mags = Array.from(document.querySelectorAll<HTMLElement>('[data-magnetic], .wk-open, .top-links a, .contact-links a, .resume-cv, .hm-link'))
+  // tilting surfaces: follow the pointer in 3D with a moving highlight
+  const tilts = Array.from(document.querySelectorAll<HTMLElement>('.wk-card-cover, .tl-card'))
+  tilts.forEach((el) => {
+    el.classList.add('has-tilt')
+    on(el, 'pointermove', (e: PointerEvent) => {
+      const r = el.getBoundingClientRect()
+      const x = (e.clientX - r.left) / r.width
+      const y = (e.clientY - r.top) / r.height
+      el.style.setProperty('--tx', ((y - 0.5) * -10).toFixed(2) + 'deg')
+      el.style.setProperty('--ty', ((x - 0.5) * 12).toFixed(2) + 'deg')
+      el.style.setProperty('--gx', (x * 100).toFixed(1) + '%')
+      el.style.setProperty('--gy', (y * 100).toFixed(1) + '%')
+      el.classList.add('is-tilting')
+    })
+    on(el, 'pointerleave', () => {
+      el.style.setProperty('--tx', '0deg')
+      el.style.setProperty('--ty', '0deg')
+      el.classList.remove('is-tilting')
+    })
+  })
+
+  const loop = () => {
+    raf = requestAnimationFrame(loop)
+    m.rx += (m.x - m.rx) * 0.18
+    m.ry += (m.y - m.ry) * 0.18
+    ring.style.transform = `translate3d(${m.rx.toFixed(1)}px,${m.ry.toFixed(1)}px,0)`
+    dot.style.transform = `translate3d(${m.x}px,${m.y}px,0)`
+    for (const el of mags) {
+      const r = el.getBoundingClientRect()
+      const cx = r.left + r.width / 2
+      const cy = r.top + r.height / 2
+      const dx = m.x - cx
+      const dy = m.y - cy
+      const reach = Math.max(r.width, r.height) * 0.9 + 40
+      const d = Math.hypot(dx, dy)
+      const k = d < reach ? (1 - d / reach) * 0.35 : 0
+      el.style.translate = k ? `${(dx * k).toFixed(1)}px ${(dy * k).toFixed(1)}px` : ''
+    }
+  }
+  raf = requestAnimationFrame(loop)
+  offs.push(() => {
+    cancelAnimationFrame(raf)
+    ring.remove()
+    dot.remove()
+    document.documentElement.classList.remove('has-cursor')
+  })
+  return () => offs.forEach((f) => f())
+}

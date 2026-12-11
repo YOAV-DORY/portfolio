@@ -34,7 +34,7 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                 data-card={p.id}
                 style={{ ['--tint' as string]: p.tint, ['--tint-ink' as string]: INK[p.tint] ?? 'var(--sn-accent)' }}
               >
-                <div className="wk-visual" data-visual={p.id} aria-hidden="true">
+                <div className="wk-visual" data-visual={p.id} data-cursor="Open" aria-hidden="true" onClick={() => onOpen(p.id)}>
                   <p className="wk-visual-cap">
                     <span>{p.number}</span>
                     {SCENE_CAPTION[p.id]}
@@ -50,7 +50,7 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                     </h3>
                     <span className="wk-card-tagline">{p.pitch}</span>
                   </div>
-                  <button type="button" className="wk-card-cover" onClick={() => onOpen(p.id)} aria-label={`Open ${p.title.join('')}`}>
+                  <button type="button" className="wk-card-cover" data-cursor="Open" onClick={() => onOpen(p.id)} aria-label={`Open ${p.title.join('')}`}>
                     <img src={cover(p)} alt="" width={1280} height={912} loading="lazy" decoding="async" />
                   </button>
                 </div>

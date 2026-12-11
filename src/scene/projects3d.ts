@@ -49,8 +49,12 @@ function permissionGuard(): Part {
   group.add(inner)
   // scanning line on the gate
   const scanMat = track(mats, new THREE.MeshBasicMaterial({ color: '#7ee2a8', opacity: 0.85 }), 0.85)
-  const scan = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 1.7), scanMat)
-  group.add(scan)
+  // it sweeps across the gate's face, in the gate's own (unspun) plane
+  const scanPivot = new THREE.Group()
+  scanPivot.rotation.set(ring.rotation.x, ring.rotation.y, 0)
+  const scan = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.03, 0.02), scanMat)
+  scanPivot.add(scan)
+  group.add(scanPivot)
 
   // the policy rules orbiting the gate
   const ruleMat = track(mats, new THREE.MeshStandardMaterial({ color: '#f6f3ec', roughness: 0.6 }), 1)
@@ -91,7 +95,7 @@ function permissionGuard(): Part {
 
   // the stream of requests
   type Req = { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; t: number; verdict: 0 | 1 | 2; lane: THREE.Vector3; hold: number }
-  const reqGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13)
+  const reqGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18)
   const reqs: Req[] = []
   const spawn = (r?: Req) => {
     const verdict = (Math.random() < 0.62 ? 0 : Math.random() < 0.55 ? 1 : 2) as 0 | 1 | 2
@@ -102,7 +106,7 @@ function permissionGuard(): Part {
       group.add(mesh)
     }
     const q: Req = { mesh, mat, t: r ? 0 : Math.random(), verdict, lane: new THREE.Vector3(0, rand(-0.55, 0.55), rand(-0.5, 0.5)), hold: 0 }
-    mat.color.set('#ffffff')
+    mat.color.set('#1c1b18') // ink until the gate gives its verdict
     return q
   }
   for (let i = 0; i < 18; i++) reqs.push(spawn())
@@ -114,8 +118,9 @@ function permissionGuard(): Part {
   const tick = (t: number, dt: number, vis: number) => {
     ring.rotation.z = t * 0.25
     inner.rotation.z = t * 0.25
-    scan.position.y = Math.sin(t * 2.2) * 0.85
-    scan.rotation.x = ring.rotation.x
+    const sy = Math.sin(t * 2.2) * 0.85
+    scan.position.y = sy
+    scan.scale.x = Math.sqrt(Math.max(0.02, 1 - (sy / 1.0) ** 2)) // stays inside the ring
     rules.forEach((r, i) => {
       const a = t * 0.6 + (i * Math.PI * 2) / 3
       r.position.set(Math.sin(a) * 0.35, Math.cos(a) * 1.2, Math.cos(a) * 0.8)
@@ -449,7 +454,7 @@ function eastwire(): Part {
   }
   let ri = 0
   const tick = (t: number, dt: number) => {
-    spin.rotation.y = Math.sin(t * 0.25) * 0.28
+    spin.rotation.y = Math.sin(t * 0.25) * 0.12
     spin.rotation.x = Math.sin(t * 0.17) * 0.08
     hubMesh.rotation.y = t * 1.4
     for (const s of stories) {
@@ -571,7 +576,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     ls.forEach((l, k) => {
       const el = labelEls[i][k]
       l.obj.getWorldPosition(lp)
-      let o = vis > 0.6 ? (vis - 0.6) / 0.4 : 0
+      let o = vis > 0.85 ? (vis - 0.85) / 0.15 : 0 // only once the scene has turned to face you
       if (l.facing) {
         // hide a label whose point has turned to the far side
         l.facing.getWorldPosition(lc)
@@ -615,6 +620,12 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     pointer.cy = e.clientY
   }
   window.addEventListener('pointermove', onMove, { passive: true })
+  const onLeave = () => {
+    pointer.cx = -1e4
+    pointer.cy = -1e4
+  }
+  document.documentElement.addEventListener('pointerleave', onLeave)
+  window.addEventListener('blur', onLeave)
 
   let cw = 0
   let ch = 0
@@ -671,8 +682,10 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       }
       // arriving from the right the scene turns in and assembles; leaving left it turns away
       const touchSwing = coarse ? Math.sin(window.scrollY / 600 + i) * 0.6 : 0
-      const lx = coarse ? touchSwing : inside ? ((pointer.cx - r.left) / r.width) * 2 - 1 : pointer.sx * 0.4
-      const ly = coarse ? 0 : inside ? ((pointer.cy - r.top) / r.height) * 2 - 1 : pointer.sy * 0.4
+      // blend from the page-wide pointer to the card-local one, so entering a card doesn't snap the scene
+      const loc = (a: number, lo: number, size: number) => Math.max(-1, Math.min(1, ((a - lo) / size) * 2 - 1))
+      const lx = coarse ? touchSwing : pointer.sx * 0.4 + (loc(pointer.cx, r.left, r.width) - pointer.sx * 0.4) * v.hover
+      const ly = coarse ? 0 : pointer.sy * 0.4 + (loc(pointer.cy, r.top, r.height) - pointer.sy * 0.4) * v.hover
       const tx = ly * 0.25 + d * 0.3
       const tm = p.tiltMax ?? 0.3
       v.holder.rotation.set(Math.max(-tm, Math.min(tm, tx)), lx * 0.38 - d * 1.5 + vel[i] * 0.6, d * 0.2 - vel[i] * 0.25)
@@ -738,6 +751,8 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       cancelAnimationFrame(raf)
       ro.disconnect()
       window.removeEventListener('pointermove', onMove)
+      document.documentElement.removeEventListener('pointerleave', onLeave)
+      window.removeEventListener('blur', onLeave)
       renderer.dispose()
       layer.remove()
     },

@@ -29,10 +29,10 @@
 :root {
   --sn-ink: #1c1b18;
   --sn-muted: rgba(28, 27, 24, 0.66);
-  --sn-faint: rgba(28, 27, 24, 0.52);
+  --sn-faint: rgba(28, 27, 24, 0.64);
   --sn-line: rgba(28, 27, 24, 0.12);
   --sn-paper: #f7f6f2;
-  --sn-accent: #b8582a;
+  --sn-accent: #a54d22;
   --sn-light: #f6f3ec; /* text over the dark shirt */
   --sn-sans: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
   --sn-serif: 'Cormorant Upright', 'Iowan Old Style', Georgia, serif;
@@ -1136,9 +1136,6 @@ a {
     border: 1px solid var(--sn-line);
     border-radius: 16px;
   }
-  .wk-gallery {
-    --wk-card-w: 88vw;
-  }
   .contact-card {
     max-width: 420px;
     padding: 22px 18px 16px;
@@ -1686,7 +1683,27 @@ a {
 }
 .cursor-dot { transition: background 0.3s, opacity 0.25s; }
 .cursor-ring { transition: opacity 0.25s; }
-.has-cursor:not(.modal-open) p,
-.has-cursor:not(.modal-open) li {
+.has-cursor:not(.modal-open) .tl-points li,
+.has-cursor:not(.modal-open) .about-body,
+.has-cursor:not(.modal-open) .resume-intro p {
   cursor: text !important;
+}
+
+/* people who rely on a high-contrast or forced-colour pointer keep it */
+@media (forced-colors: active), (prefers-contrast: more) {
+  .has-cursor:not(.modal-open),
+  .has-cursor:not(.modal-open) * { cursor: auto !important; }
+  .cursor-ring, .cursor-dot { display: none !important; }
+}
+/* mobile: the nav sits on a fade of paper, so text never runs under the pills */
+@media (max-width: 760px) {
+  .top-links {
+    left: 0;
+    right: 0;
+    top: 0;
+    padding: 12px 14px 20px;
+    justify-content: flex-end;
+    background: linear-gradient(rgba(250, 249, 246, 0.94) 62%, rgba(250, 249, 246, 0));
+  }
+  .tl-entry { padding-bottom: 52vh; }
 }

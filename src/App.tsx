@@ -198,6 +198,7 @@ export default function App() {
       cue.style.opacity = String(1 - ramp(y, 0, 160))
       const chromeO = 1 - ramp(y, 0, 280)
       chrome.style.opacity = String(chromeO)
+      chrome.inert = chromeO < 0.05 // a faded-out link can't take keyboard focus
       links.classList.toggle('is-on', chromeO < 0.05)
 
       motion.frame(y, vh)
@@ -222,7 +223,7 @@ export default function App() {
         if (idle === 18) {
           const cw = cards[0].offsetWidth
           const x = gp * travel
-          const stops = cards.map((_, i) => Math.min(Math.max(window.innerWidth + i * cw - window.innerWidth * 0.03, 0), travel))
+          const stops = cards.map((_, i) => Math.min(Math.max(window.innerWidth + i * cw - (window.innerWidth - cw) / 2, 0), travel))
           const tgt = stops.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a))
           if (Math.abs(tgt - x) > 8 && Math.abs(tgt - x) < cw * 0.6) lenis.scrollTo(y - x + tgt, { duration: 0.9 })
         }
@@ -265,7 +266,7 @@ export default function App() {
       const c = (e.target as Element | null)?.closest?.<HTMLElement>('[data-card]')
       if (!c) return
       const top = gallery.getBoundingClientRect().top + window.scrollY
-      const to = top + Math.min(Math.max(c.offsetLeft - window.innerWidth * 0.03, 0), travel)
+      const to = top + Math.min(Math.max(c.offsetLeft - (window.innerWidth - c.offsetWidth) / 2, 0), travel)
       if (lenis) lenis.scrollTo(to, { immediate: true })
       else window.scrollTo(0, to)
     }

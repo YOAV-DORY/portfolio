@@ -7,7 +7,38 @@
 // small parallax orbit around the focus point. Depth of field and grain follow Sen Zheng's
 // sen-3d-resume (MIT, see THIRD_PARTY_NOTICES.md), whose stop/dwell camera this is modelled on.
 import * as THREE from 'three'
-import { EffectComposer, EffectPass, RenderPass, DepthOfFieldEffect, SMAAEffect } from 'postprocessing'
+import { EffectComposer, EffectPass, RenderPass, DepthOfFieldEffect, SMAAEffect, Effect, EffectAttribute } from 'postprocessing'
+
+// An even ink contour from depth: wherever the depth jumps (silhouette, ears, chin, collar) a line
+// of the same width is drawn from every angle, like a hand-inked cel.
+class InkEffect extends Effect {
+  constructor() {
+    super(
+      'Ink',
+      `
+      uniform vec3 uInk;
+      uniform float uStrength;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+        vec2 px = texelSize * 2.0;
+        float c = getViewZ(depth);
+        float l = getViewZ(readDepth(uv - vec2(px.x, 0.0)));
+        float r = getViewZ(readDepth(uv + vec2(px.x, 0.0)));
+        float u = getViewZ(readDepth(uv + vec2(0.0, px.y)));
+        float d = getViewZ(readDepth(uv - vec2(0.0, px.y)));
+        float e = max(max(abs(l - c), abs(r - c)), max(abs(u - c), abs(d - c)));
+        float edge = smoothstep(0.02, 0.05, e) * uStrength;
+        outputColor = vec4(mix(inputColor.rgb, uInk, edge * 0.85), inputColor.a);
+      }`,
+      {
+        attributes: EffectAttribute.DEPTH,
+        uniforms: new Map<string, THREE.Uniform>([
+          ['uInk', new THREE.Uniform(new THREE.Color('#2b211d'))],
+          ['uStrength', new THREE.Uniform(1)],
+        ]),
+      },
+    )
+  }
+}
 import { makeStickerTexture, type StickerSpec } from './stickers'
 
 export type Stop = {
@@ -237,7 +268,12 @@ const frag = /* glsl */ `
       // the far side carries the colours of the edge it continues (hair round the head, shirt round
       // the body), slightly blurred and in shade, so a turned figure shows a side, not a grey slab
       col = texture2D(uMap, vec2(vUvIn.x, clamp(vUvIn.y, 0.0, 0.999)), 1.5).rgb;
-      col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.6) * 0.72; // richer, like a painted side
+      col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.3);
+      #ifdef WALL
+        col *= 0.6; // the side turns out of the light
+      #else
+        col *= 0.72; // the far side sits in shade
+      #endif
     #endif
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
@@ -254,10 +290,12 @@ const frag = /* glsl */ `
     // cavities from the depth map, and the form turning away from the eye at the silhouette
     col *= 1.0 - 0.42 * texture2D(uAO, uv).r;
     float facing = max(dot(n, v), 0.0);
-    col *= mix(0.62, 1.0, smoothstep(0.0, 0.55, facing));
+    #ifndef WALL
+      col *= mix(0.62, 1.0, smoothstep(0.0, 0.55, facing));
+    #endif
     #ifndef BACK
-      // an ink line where the form turns away, like a drawn contour
-      col *= mix(0.42, 1.0, smoothstep(0.08, 0.2, facing));
+      // a light shade where the form turns away (the ink contour itself is drawn in post)
+      col *= mix(0.8, 1.0, smoothstep(0.05, 0.2, facing));
     #endif
     // a thin warm bounce on the side away from the key, and a soft cool sheen toward it
     col += rim * vec3(1.0, 0.78, 0.62) * 0.1 * (1.0 - key);
@@ -446,23 +484,50 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       const t = a / (a - b)
       return [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t]
     }
-    const quad = (p: [number, number], q: [number, number]) => {
+    // colour points well inside the silhouette (hair round the head, shirt round the body)
+    const deep = (u: number, v: number): [number, number] => {
+      const vv = Math.min(v, 0.999)
+      const gx = sampleDepth(dist, u + ge, vv) - sampleDepth(dist, u - ge, vv)
+      const gy = sampleDepth(dist, u, vv + ge) - sampleDepth(dist, u, vv - ge)
+      const gl = Math.hypot(gx, gy) || 1
+      const push = (dist.w * 0.03) / dist.w
+      return [u + (gx / gl) * push, v + (gy / gl) * push]
+    }
+    const quad = (p: [number, number], q: [number, number], np: [number, number], nq: [number, number]) => {
       const [pu, pv] = inward(p[0], p[1])
       const [qu, qv] = inward(q[0], q[1])
       const pf = frontZ(pu, pv), pb = backZ(pu, pv), qf = frontZ(qu, qv), qb = backZ(qu, qv)
-      const px = p[0] - 0.5, py = 0.5 - p[1], qx = q[0] - 0.5, qy = 0.5 - q[1]
-      // outward normal in the image plane
-      let nx = qy - py, ny = -(qx - px)
-      const cu = (pu + qu) / 2 - (p[0] + q[0]) / 2, cv = (pv + qv) / 2 - (p[1] + q[1]) / 2
-      if (nx * -cu + ny * cv > 0) { nx = -nx; ny = -ny } // point away from the inside
-      const nl = Math.hypot(nx, ny) || 1
-      const tri = [[px, py, pf, p, [pu, pv]], [px, py, pb, p, [pu, pv]], [qx, qy, qf, q, [qu, qv]], [qx, qy, qf, q, [qu, qv]], [px, py, pb, p, [pu, pv]], [qx, qy, qb, q, [qu, qv]]] as const
-      for (const [x, y, z, uv, ui] of tri) {
+      // the wall stands just inside the outline, so from the front it hides behind the face's rim
+      const px = pu - 0.5, py = 0.5 - pv, qx = qu - 0.5, qy = 0.5 - qv
+      const dp = deep(p[0], p[1]), dq = deep(q[0], q[1])
+      // smooth normals, leaning forward at the front edge and back at the rear, so the side rounds off
+      const nrm = (n: [number, number], z: number) => {
+        const l = Math.hypot(n[0], n[1], z) || 1
+        return [n[0] / l, n[1] / l, z / l]
+      }
+      const tri = [[px, py, pf, p, dp, nrm(np, 0.55)], [px, py, pb, p, dp, nrm(np, -0.45)], [qx, qy, qf, q, dq, nrm(nq, 0.55)], [qx, qy, qf, q, dq, nrm(nq, 0.55)], [px, py, pb, p, dp, nrm(np, -0.45)], [qx, qy, qb, q, dq, nrm(nq, -0.45)]] as const
+      for (const [x, y, z, uv, ui, n] of tri) {
         P.push(x, y, z)
         UV.push(uv[0], uv[1])
         UVI.push(ui[0], ui[1])
-        N.push(nx / nl, ny / nl, 0)
+        N.push(n[0], n[1], n[2])
       }
+    }
+    // marching squares, then join the pieces into outlines and smooth them so the side has no stairs
+    const pos = new Map<string, [number, number]>()
+    const nbr = new Map<string, string[]>()
+    const segs: Array<[string, string]> = []
+    const key = (q: [number, number]) => {
+      const k = `${q[0].toFixed(6)},${q[1].toFixed(6)}`
+      if (!pos.has(k)) { pos.set(k, q); nbr.set(k, []) }
+      return k
+    }
+    const seg = (a: [number, number], b: [number, number]) => {
+      const ka = key(a), kb = key(b)
+      if (ka === kb) return
+      segs.push([ka, kb])
+      nbr.get(ka)!.push(kb)
+      nbr.get(kb)!.push(ka)
     }
     for (let j = 0; j < NV; j++) {
       for (let i = 0; i < NU; i++) {
@@ -473,10 +538,33 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
         if ((b > 0) !== (c > 0)) e.push(pt(u1, v0, b, u1, v1, c))
         if ((c > 0) !== (d > 0)) e.push(pt(u1, v1, c, u0, v1, d))
         if ((d > 0) !== (a > 0)) e.push(pt(u0, v1, d, u0, v0, a))
-        if (e.length >= 2) quad(e[0], e[1])
-        if (e.length === 4) quad(e[2], e[3])
+        if (e.length >= 2) seg(e[0], e[1])
+        if (e.length === 4) seg(e[2], e[3])
       }
     }
+    for (let pass = 0; pass < 4; pass++) {
+      const next = new Map<string, [number, number]>()
+      pos.forEach((q, k) => {
+        const ns = nbr.get(k)!
+        if (ns.length !== 2) return next.set(k, q)
+        const a = pos.get(ns[0])!, b = pos.get(ns[1])!
+        next.set(k, [q[0] * 0.5 + (a[0] + b[0]) * 0.25, q[1] * 0.5 + (a[1] + b[1]) * 0.25])
+      })
+      next.forEach((q, k) => pos.set(k, q))
+    }
+    // outward normal per point: from the outline's tangent, pointing away from the inside
+    const normalAt = (k: string): [number, number] => {
+      const q = pos.get(k)!, ns = nbr.get(k)!
+      const a = pos.get(ns[0] ?? k)!, b = pos.get(ns[1] ?? ns[0] ?? k)!
+      let nx = -(b[1] - a[1]), ny = -(b[0] - a[0]) // image v runs down; world y = -v
+      const [iu, iv] = inward(q[0], q[1])
+      const cu = iu - q[0], cv = -(iv - q[1])
+      if (nx * cu + ny * cv > 0) { nx = -nx; ny = -ny }
+      return [nx, ny]
+    }
+    const nCache = new Map<string, [number, number]>()
+    const nOf = (k: string) => nCache.get(k) ?? (nCache.set(k, normalAt(k)), nCache.get(k)!)
+    for (const [ka, kb] of segs) quad(pos.get(ka)!, pos.get(kb)!, nOf(ka), nOf(kb))
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3))
     g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2))
@@ -505,6 +593,8 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   const focusPoint = new THREE.Vector3()
   dof.target = focusPoint
   composer.addPass(new EffectPass(camera, dof))
+  const ink = new InkEffect()
+  composer.addPass(new EffectPass(camera, ink))
   composer.addPass(new EffectPass(camera, new SMAAEffect()))
 
   // ---------------------------------------------------------------- stickers
@@ -585,14 +675,17 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     const dwell = 0.3
     t = smooth(Math.min(Math.max((t - dwell / 2) / (1 - dwell), 0), 1))
     const a = stops[i], b = stops[Math.min(i + 1, n)]
+    // from the last CV entry into the projects the camera dives through the figure and comes out in the
+    // white of the gallery (the marquee crosses the screen meanwhile, so nothing has to be read)
+    const dive = i === n - 2 && !reduce ? Math.sin(Math.PI * t) : 0
     return {
       look: new THREE.Vector3(lerp(a.look[0], b.look[0], t), lerp(a.look[1], b.look[1], t), lerp(a.look[2], b.look[2], t)),
       yaw: lerp(a.yaw, b.yaw, t),
       pitch: lerp(a.pitch, b.pitch, t),
-      dist: lerp(a.dist, b.dist, t),
+      dist: lerp(a.dist, b.dist, t) - dive * 1.45,
       shift: lerp(a.shift, b.shift, t),
-      bokeh: lerp(a.bokeh, b.bokeh, t) + Math.sin(Math.PI * t) * 3.5, // rack focus while travelling
-      fog: lerp(a.fog, b.fog, t),
+      bokeh: lerp(a.bokeh, b.bokeh, t) + Math.sin(Math.PI * t) * 3.5 + dive * 5, // rack focus while travelling
+      fog: Math.max(lerp(a.fog, b.fog, t), dive * Math.min(1, Math.max(0, (t - 0.35) / 0.3))),
     }
   }
 
@@ -676,6 +769,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     dof.bokehScale = cur.bokeh + (1 - intro) * 8
     reliefMat.uniforms.uFog.value = cur.fog
     backMat.uniforms.uFog.value = cur.fog
+    ;(ink.uniforms.get('uStrength') as THREE.Uniform).value = Math.max(0, 1 - cur.fog * 1.6)
     const stickerAlpha = Math.min(1, Math.max(0, 1 - cur.fog * 1.7))
 
     // stickers: pop in with an overshoot, peel out quickly

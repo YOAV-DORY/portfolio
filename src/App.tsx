@@ -99,6 +99,10 @@ export default function App() {
     const gallery = q<HTMLElement>('[data-works]')!
     const track = q<HTMLElement>('[data-track]')!
     const progressFill = q<HTMLElement>('[data-progress]')!
+    const galleryTitle = q<HTMLElement>('.wk-gallery-title')!
+    const sceneCanvas = q<HTMLCanvasElement>('[data-wk-scene]')!
+    const slots = Array.from(document.querySelectorAll<HTMLElement>('[data-visual]'))
+    let scenes: ReturnType<typeof import('./scene/projects3d').createProjectScenes> | null = null
 
     // Gallery height: as tall as the track is wide, so vertical scroll drives the sideways move.
     let travel = 0
@@ -159,6 +163,9 @@ export default function App() {
       const gp = travel > 0 ? clamp01(-g.top / travel) : 0
       track.style.transform = `translate3d(${(-gp * travel).toFixed(1)}px,0,0)`
       progressFill.style.transform = `scaleX(${gp.toFixed(4)})`
+
+      scenes?.setVisible(g.top < vh && g.bottom > 0)
+      galleryTitle.style.opacity = String(1 - ramp(gp * travel, window.innerWidth * 0.15, window.innerWidth * 0.55))
 
       // CV rail + scrim: on through the CV, off for the gallery and contact
       const inCv = ramp(y, vh * 0.5, vh * 1.1) * (1 - ramp(y, pts[pts.length - 2] - vh * 0.9, pts[pts.length - 2] - vh * 0.3))
@@ -227,6 +234,9 @@ export default function App() {
           })
         })
         .then((a) => {
+          import('./scene/projects3d').then(({ createProjectScenes }) => {
+            if (!disposed) scenes = createProjectScenes(sceneCanvas, slots, { reduce })
+          })
           if (disposed) return a.dispose()
           api = a
           api.setMobile(mobileMq.matches)
@@ -248,6 +258,7 @@ export default function App() {
       lenis?.destroy()
       stopGrain()
       api?.dispose()
+      scenes?.dispose()
     }
   }, [])
 

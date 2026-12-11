@@ -8,6 +8,13 @@ const fmt = (n: Project['numbers'][number]) =>
 // Darker version of each project's tint, readable as text on the paper cards.
 const INK: Record<string, string> = { '#7ee2a8': '#1f8a57', '#8fa2ff': '#3c4fc4', '#ff5f7e': '#c8284c' }
 
+// What each live scene shows, in a line under it.
+const SCENE_CAPTION: Record<string, string> = {
+  'project-1': 'Every request meets the gate: allowed, denied or held for a human, then chained into the audit log',
+  'project-2': 'Applicants inside the glass, the decision boundary, and the reasons behind one decision',
+  'project-3': '170 cities across China, India, South Korea and Japan, every story wired to its source',
+}
+
 const cover = (p: Project) => (p.hero.kind === 'video' ? p.hero.poster : p.hero.frames[0].src)
 
 export function Works({ onOpen }: { onOpen: (id: string) => void }) {
@@ -18,6 +25,7 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
           <h2 className="wk-gallery-title" id="works-title">
             Projects
           </h2>
+          <canvas className="wk-scene" data-wk-scene aria-hidden="true" />
           <ol className="wk-track" data-track>
             {PROJECTS.map((p) => (
               <li
@@ -26,6 +34,13 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                 data-card={p.id}
                 style={{ ['--tint' as string]: p.tint, ['--tint-ink' as string]: INK[p.tint] ?? 'var(--sn-accent)' }}
               >
+                <div className="wk-visual" data-visual={p.id} aria-hidden="true">
+                  <p className="wk-visual-cap">
+                    <span>{p.number}</span>
+                    {SCENE_CAPTION[p.id]}
+                  </p>
+                </div>
+                <div className="wk-card-body">
                 <div className="wk-card-top">
                   <div>
                     <span className="wk-card-no">{p.number} / 0{PROJECTS.length}</span>
@@ -63,6 +78,7 @@ export function Works({ onOpen }: { onOpen: (id: string) => void }) {
                       </a>
                     ))}
                   </p>
+                </div>
                 </div>
               </li>
             ))}

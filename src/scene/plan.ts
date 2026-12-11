@@ -7,13 +7,13 @@ export const STOPS: Stop[] = [
   // 0 hero: face big and centred, About text over the shirt
   { look: [0, -0.12, 0], yaw: 0, pitch: 2, dist: 2.0, shift: 0, bokeh: 2.2, fog: 0 },
   // 1-5 CV entries: figure on the left, a different angle per entry
-  { look: [0.02, -0.06, 0], yaw: -16, pitch: 3, dist: 1.55, shift: 0.2, bokeh: 3, fog: 0 },
-  { look: [0.0, -0.1, 0], yaw: 12, pitch: -2, dist: 1.85, shift: 0.21, bokeh: 3.4, fog: 0 },
-  { look: [0.0, -0.04, 0], yaw: -8, pitch: 7, dist: 1.45, shift: 0.19, bokeh: 3, fog: 0 },
-  { look: [0.0, -0.14, 0], yaw: 11, pitch: 1, dist: 2.0, shift: 0.22, bokeh: 3.6, fog: 0 },
-  { look: [0.0, -0.08, 0], yaw: -4, pitch: -3, dist: 1.95, shift: 0.21, bokeh: 3.2, fog: 0 },
+  { look: [0.02, -0.06, 0], yaw: -26, pitch: 4, dist: 1.55, shift: 0.2, bokeh: 3, fog: 0 },
+  { look: [0.0, -0.1, 0], yaw: 22, pitch: -3, dist: 1.85, shift: 0.21, bokeh: 3.4, fog: 0 },
+  { look: [0.0, -0.04, 0], yaw: -18, pitch: 8, dist: 1.45, shift: 0.19, bokeh: 3, fog: 0 },
+  { look: [0.0, -0.14, 0], yaw: 24, pitch: 1, dist: 2.0, shift: 0.22, bokeh: 3.6, fog: 0 },
+  { look: [0.0, -0.08, 0], yaw: -14, pitch: -4, dist: 1.95, shift: 0.21, bokeh: 3.2, fog: 0 },
   // 6 projects: pulled back, washed out behind the cards
-  { look: [0, -0.16, 0], yaw: 0, pitch: 0, dist: 2.5, shift: 0, bokeh: 9, fog: 0.62 },
+  { look: [0, -0.16, 0], yaw: 0, pitch: 0, dist: 2.5, shift: 0, bokeh: 9, fog: 0.86 },
   // 7 contact: back to the face
   { look: [0, -0.2, 0], yaw: 6, pitch: 2, dist: 2.2, shift: 0, bokeh: 2.4, fog: 0 },
 ]

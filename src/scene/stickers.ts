@@ -1,6 +1,5 @@
 // Die-cut sticker artwork, drawn on a canvas at runtime: a white cut border, a coloured face,
 // a word or two. All original artwork (Sen's stickers are his own brands and are not reused).
-import * as THREE from 'three'
 
 export type StickerArt = {
   text: string
@@ -14,7 +13,7 @@ export type StickerArt = {
 export type StickerSpec = {
   /** Centre in source-photo pixels (800 x 800 portrait). */
   at: [number, number]
-  /** Height in relief units (the photo is 1 unit wide). */
+  /** Height as a share of the portrait's width. */
   size: number
   rot: number
   art: StickerArt
@@ -41,7 +40,7 @@ function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.roundRect(x, y, w, h, r)
 }
 
-export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> {
+export async function drawSticker(a: StickerArt): Promise<HTMLCanvasElement> {
   const font = a.font ?? 'sans'
   try {
     await document.fonts.load(FONTS[font](48))
@@ -111,8 +110,5 @@ export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> 
     g.fillText(a.sub.toUpperCase(), cx, cy + 45 * S)
   }
 
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  return tex
+  return c
 }

@@ -3,7 +3,7 @@ import Lenis from 'lenis'
 import { SITE } from './content/site'
 import { ABOUT_LEAD, AboutText } from './ui/about'
 import { Contact } from './ui/Contact'
-import { Resume } from './ui/Resume'
+import { CvPanel } from './ui/Resume'
 import { ProjectDetail, Works } from './ui/Works'
 import { startGrain } from './scene/grain'
 import { createMotion, initHover } from './ui/motion'
@@ -11,7 +11,7 @@ import { createMotion, initHover } from './ui/motion'
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1)
 const ramp = (v: number, a: number, b: number) => clamp01((v - a) / (b - a))
 
-function Hero() {
+function Hero({ onOpenCv }: { onOpenCv: () => void }) {
   return (
     <section className="hero" id="home" aria-labelledby="about-title">
       <div className="about" data-about>
@@ -22,6 +22,12 @@ function Hero() {
           <p className="about-body" data-about-body>
             <AboutText segs={ABOUT_LEAD} />
           </p>
+          <button type="button" className="about-cv" data-magnetic onClick={onOpenCv}>
+            <span className="about-cv-label">Read my CV</span>
+            <span className="about-cv-arrow" aria-hidden="true">
+              →
+            </span>
+          </button>
         </div>
       </div>
       <div className="scroll-cue" aria-hidden="true" data-cue>
@@ -34,7 +40,7 @@ function Hero() {
   )
 }
 
-// Two bands of words between the CV and the projects, carried sideways by the scroll.
+// Two bands of words between the hero and the projects, carried sideways by the scroll.
 function Marquee() {
   const rows = [
     ['AI', 'Security', 'Data', 'Product', 'Full stack'],
@@ -72,7 +78,7 @@ function HeroChrome() {
       <span className="hero-mark br" aria-hidden="true">+</span>
       <div className="hero-meta hm-tl">
         <span className="hm-name">{SITE.name}</span>
-        <span className="hm-sub">Student developer &amp; product builder</span>
+        <span className="hm-sub">Backend engineer &amp; product builder</span>
       </div>
       <div className="hero-meta hm-tr">
         <span className="hm-sub">
@@ -87,14 +93,14 @@ function HeroChrome() {
         AI · Security · Data
       </div>
       <div className="hero-meta hm-right" aria-hidden="true">
-        {SITE.status} · Reichman University
+        {SITE.status}
       </div>
     </div>
   )
 }
 
-// Opening: a paper card counts up while the 3D figure loads, then splits open; the figure is then
-// scanned in line by line behind it (stage.ts) and the title rises.
+// Opening: a paper card counts up while the portrait loads, then splits open; the photo then
+// develops from the top down behind a scan line (scene/portrait.ts) and the title rises.
 function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'count' | 'open' | 'gone'>('count')
@@ -183,7 +189,7 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
           ))}
         </div>
         <div className="pl-foot">
-          <span className="pl-role">Student developer &amp; product builder</span>
+          <span className="pl-role">Backend engineer &amp; product builder</span>
           <span className="pl-count" data-pl-count>
             000
           </span>
@@ -198,30 +204,26 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
 
 export default function App() {
   const stageRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
   const grainRef = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(true)
   const introRef = useRef<() => void>(() => {})
   const [openId, setOpenId] = useState<string | null>(null)
-  const openRef = useRef<string | null>(null)
+  const [cvOpen, setCvOpen] = useState(false)
+  const openRef = useRef(false)
   useEffect(() => {
-    openRef.current = openId
-  }, [openId])
+    openRef.current = Boolean(openId) || cvOpen
+  }, [openId, cvOpen])
 
-  // 3D stage, grain, smooth scroll and the scroll-driven choreography (client only).
+  // portrait, grain, smooth scroll and the scroll-driven motion (client only).
   useEffect(() => {
     let disposed = false
     let stopGrain = () => {}
-    let api: Awaited<ReturnType<typeof import('./scene/stage').createStage>> | null = null
-    let stickers: Record<string, import('./scene/stickers').StickerSpec[]> | null = null
+    let portrait: import('./scene/portrait').PortraitApi | null = null
+    let introAsked = false
+    const html = document.documentElement
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const mobileMq = window.matchMedia('(max-width: 760px)')
-    const failsafe = window.setTimeout(() => {
-      // the figure didn't make it in time: open onto the still portrait rather than an empty stage
-      const st = stageRef.current
-      if (st && !st.classList.contains('is-ready')) st.classList.add('is-fallback')
-      setLoading(false)
-    }, 5000)
+    // the photo is slow to arrive: open anyway, the photo develops whenever it lands
+    const failsafe = window.setTimeout(() => setLoading(false), 5000)
 
     const lenis = reduce ? null : new Lenis({ lerp: 0.1, smoothWheel: true, syncTouch: false, autoRaf: false, prevent: (n) => Boolean(n.closest?.('dialog')) })
 
@@ -229,11 +231,10 @@ export default function App() {
     const about = q<HTMLElement>('[data-about]')!
     const title = q<HTMLElement>('[data-about-title]')!
     const body = q<HTMLElement>('[data-about-body]')!
+    const cvBtn = q<HTMLElement>('.about-cv')!
     const cue = q<HTMLElement>('[data-cue]')!
     const chrome = q<HTMLElement>('[data-chrome]')!
     const links = q<HTMLElement>('[data-top-links]')!
-    const rail = q<HTMLElement>('.glass-rail')!
-    const scrim = q<HTMLElement>('.scrim')!
     const gallery = q<HTMLElement>('[data-works]')!
     const track = q<HTMLElement>('[data-track]')!
     const progressFill = q<HTMLElement>('[data-progress]')!
@@ -253,42 +254,14 @@ export default function App() {
       gallery.style.height = `${travel + window.innerHeight}px`
     }
     measure()
-
-    // Scroll -> stop index: piecewise linear through the anchors (hero, CV entries, projects, contact).
-    const anchors = () => {
-      const vh = window.innerHeight
-      const y = window.scrollY
-      const pts: number[] = [0]
-      document.querySelectorAll<HTMLElement>('.tl-entry').forEach((el) => pts.push(el.getBoundingClientRect().top + y - vh * 0.3))
-      const gTop = gallery.getBoundingClientRect().top + y
-      pts.push(gTop - vh * 0.15)
-      pts.push(gTop + travel) // the backdrop holds still for the whole sideways gallery
-      pts.push(document.documentElement.scrollHeight - vh)
-      return pts
-    }
-    let pts = anchors()
-    // stop index at each anchor: hero, CV entries, projects (held through the gallery), contact
-    const kOf = (i: number) => (i >= pts.length - 2 ? i - 1 : i)
-    const kAt = (y: number) => {
-      for (let i = 0; i < pts.length - 1; i++) {
-        if (y < pts[i + 1]) return kOf(i) + (kOf(i + 1) - kOf(i)) * ramp(y, pts[i], pts[i + 1])
-      }
-      return kOf(pts.length - 1)
-    }
-
-    const onResize = () => {
-      measure()
-      pts = anchors()
-      api?.setMobile(mobileMq.matches)
-    }
-    window.addEventListener('resize', onResize)
-    const ro = new ResizeObserver(onResize)
+    window.addEventListener('resize', measure)
+    const ro = new ResizeObserver(measure)
     ro.observe(document.querySelector('main')!)
 
     let raf = 0
     const frame = (t: number) => {
       if (lenis) {
-        // the page under an open project stays put
+        // the page under an open project or the CV stays put
         if (openRef.current && !lenis.isStopped) lenis.stop()
         else if (!openRef.current && lenis.isStopped) lenis.start()
       }
@@ -300,16 +273,19 @@ export default function App() {
       const p = ramp(y, 0, vh * 0.6)
       const fade = ramp(p, 0, 0.5)
       body.style.opacity = String(1 - fade)
+      cvBtn.style.opacity = String(1 - fade)
       body.style.filter = fade > 0.001 ? `blur(${(fade * 6).toFixed(2)}px)` : 'none'
       about.style.visibility = p >= 1 ? 'hidden' : ''
       title.style.transform = `translateY(${(-96 * p).toFixed(1)}px)`
       body.style.transform = `translateY(${(-52 * p).toFixed(1)}px)`
+      cvBtn.style.transform = `translateY(${(-40 * p).toFixed(1)}px)`
       cue.style.opacity = String(1 - ramp(y, 0, 160))
       const chromeO = 1 - ramp(y, 0, 280)
       chrome.style.opacity = String(chromeO)
       chrome.inert = chromeO < 0.05 // a faded-out link can't take keyboard focus
       links.classList.toggle('is-on', chromeO < 0.05)
 
+      portrait?.setScroll(ramp(y, 0, vh * 0.95))
       motion.frame(y, vh)
 
       // gallery: sideways travel, progress bar
@@ -339,29 +315,19 @@ export default function App() {
       } else idle = 0
       galleryTitle.style.opacity = String(1 - ramp(gp * travel, window.innerWidth * 0.15, window.innerWidth * 0.55))
 
-      // CV rail + scrim: on through the CV, off for the gallery and contact
-      const inCv = ramp(y, vh * 0.5, vh * 1.1) * (1 - ramp(y, pts[pts.length - 2] - vh * 0.9, pts[pts.length - 2] - vh * 0.3))
-      rail.style.opacity = String(inCv)
-      scrim.style.opacity = String(inCv * 0.4)
-
-      // camera + stickers
-      const k = kAt(y)
-      if (api) {
-        api.setProgress(k)
-        api.setVelocity(motion.velocity())
-        const stop = Math.round(k)
-        let key = ['hero', 'education', 'reserves', 'officer', 'volunteering', 'toolkit', 'projects', 'contact'][stop] ?? 'contact'
-        if (key === 'projects') key = 'none' // the figure is only a backdrop behind the cards
-        if (stickers) api.setStickers(stickers[key] ?? null, key)
-      }
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
 
-    // in-page links through Lenis
+    // in-page links through Lenis; #cv opens the CV sheet
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.('a[href^="#"]')
       const id = a?.getAttribute('href')?.slice(1)
+      if (id === 'cv') {
+        e.preventDefault()
+        setCvOpen(true)
+        return
+      }
       const el = id ? document.getElementById(id) : null
       if (!el) return
       e.preventDefault()
@@ -369,6 +335,7 @@ export default function App() {
       else el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
     }
     document.addEventListener('click', onClick)
+    if (location.hash === '#cv') setCvOpen(true)
 
     // keyboard: tabbing to a card's button scrolls the gallery to that card
     const onFocus = (e: FocusEvent) => {
@@ -385,108 +352,98 @@ export default function App() {
     const motion = createMotion({ reduce, velocity: () => lenis?.velocity ?? 0 })
     const stopHover = initHover({ reduce })
 
-    const stageEl = stageRef.current!
-    const supportsGL = (() => {
-      try {
-        return Boolean(document.createElement('canvas').getContext('webgl2'))
-      } catch {
-        return false
+    // the hero text comes in once the photo's shirt is there (white text on paper reads as nothing)
+    const built = () => html.classList.add('is-built')
+    Promise.all([import('./scene/portrait'), import('./scene/plan')]).then(([{ createPortrait }, { HERO_STICKERS }]) => {
+      if (disposed) return
+      const p = createPortrait(stageRef.current!, { reduce, stickers: HERO_STICKERS })
+      portrait = p
+      introRef.current = () => {
+        if (introAsked) return
+        introAsked = true
+        p.ready.then(() => !disposed && p.startIntro(built))
+        window.setTimeout(built, 3200) // safety net
       }
-    })()
-    if (!supportsGL) {
-      stageEl.classList.add('is-fallback')
-      setLoading(false)
-    } else {
-      Promise.all([import('./scene/stage'), import('./scene/plan')])
-        .then(([{ createStage }, { STOPS, STICKERS }]) => {
-          stickers = STICKERS
-          return createStage(canvasRef.current!, STOPS, () => {
-            if (disposed) return
-            stageEl.classList.remove('is-fallback')
-            stageEl.classList.add('is-ready')
-            setLoading(false)
-          })
-        })
-        .then((a) => {
-          // the project scenes (a second GL context, shadows, environment) start when the gallery
-          // comes near or the page is idle, not on top of the opening
-          let started = false
-          const startScenes = () => {
-            if (started || disposed) return
-            started = true
-            io.disconnect()
-            import('./scene/projects3d').then(({ createProjectScenes }) => {
-              if (!disposed) scenes = createProjectScenes(sceneCanvas, slots, { reduce })
-            })
-          }
-          const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && startScenes(), { rootMargin: '150% 0px' })
-          io.observe(gallery)
-          const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
-          window.setTimeout(() => (ric ? ric(startScenes, { timeout: 3000 }) : startScenes()), 4500)
-          if (disposed) return a.dispose()
-          api = a
-          api.setMobile(mobileMq.matches)
-          introRef.current = () => a.startIntro()
-          if (document.documentElement.classList.contains('is-entered')) a.startIntro()
-          pts = anchors()
-        })
-        .catch(() => {
-          stageEl.classList.add('is-fallback')
-          setLoading(false)
-        })
+      if (html.classList.contains('is-entered')) introRef.current()
+      p.ready.then(() => !disposed && setLoading(false))
+    })
+
+    // the project scenes (WebGL, shadows, environment) start when the gallery comes near or the
+    // page is idle, not on top of the opening
+    let started = false
+    const startScenes = () => {
+      if (started || disposed) return
+      started = true
+      io.disconnect()
+      import('./scene/projects3d').then(({ createProjectScenes }) => {
+        if (!disposed) scenes = createProjectScenes(sceneCanvas, slots, { reduce })
+      })
     }
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && startScenes(), { rootMargin: '150% 0px' })
+    io.observe(gallery)
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    const sceneTimer = window.setTimeout(() => (ric ? ric(startScenes, { timeout: 3000 }) : startScenes()), 4500)
 
     return () => {
       disposed = true
       cancelAnimationFrame(raf)
       clearTimeout(failsafe)
-      window.removeEventListener('resize', onResize)
+      clearTimeout(sceneTimer)
+      io.disconnect()
+      window.removeEventListener('resize', measure)
       document.removeEventListener('click', onClick)
       document.removeEventListener('focusin', onFocus)
       ro.disconnect()
       lenis?.destroy()
       stopGrain()
-      api?.dispose()
+      portrait?.dispose()
       scenes?.dispose()
       stopHover()
     }
   }, [])
 
-  // pause smooth scroll under the project view
+  // pause smooth scroll under the project view and the CV
   useEffect(() => {
-    document.documentElement.style.overflow = openId ? 'hidden' : ''
-  }, [openId])
+    document.documentElement.style.overflow = openId || cvOpen ? 'hidden' : ''
+  }, [openId, cvOpen])
 
   return (
     <>
-      <a className="skip-link" href="#cv">
-        Skip to CV
+      <a className="skip-link" href="#projects">
+        Skip to projects
       </a>
-      <Preloader
-        loading={loading}
-        onExit={() => {
-          introRef.current()
-          // the scan marks the page built once the shirt is there; without a running figure (and as a
-          // safety net) the hero text comes in anyway
-          const st = stageRef.current
-          const h = document.documentElement
-          if (!st || !st.classList.contains('is-ready') || st.classList.contains('is-fallback')) h.classList.add('is-built')
-          else window.setTimeout(() => h.classList.add('is-built'), 3200)
-        }}
-      />
+      <Preloader loading={loading} onExit={() => introRef.current()} />
 
       <div className="scene-bg" ref={stageRef} aria-hidden="true">
-        <img className="scene-fallback" src="/img/yoav.webp" alt="" width={800} height={800} />
-        <canvas ref={canvasRef} />
+        <div className="pt-type" data-pt-type>
+          <span>Yoav</span>
+          <span>Dory</span>
+        </div>
+        <div className="pt" data-pt>
+          <div className="pt-float">
+            <img className="pt-shadow" data-pt-shadow src="/img/yoav.webp" alt="" width={800} height={800} />
+            <div className="pt-tilt" data-pt-tilt>
+              <img
+                className="pt-img"
+                src="/img/yoav.webp"
+                srcSet="/img/yoav.webp 800w, /img/yoav-1600.webp 1600w"
+                sizes="(max-width: 760px) min(200vw, 108vh), min(88vh, 150vw)"
+                alt=""
+                width={800}
+                height={800}
+                fetchPriority="high"
+              />
+              <div className="pt-light" data-pt-light />
+              <div className="pt-stickers" data-pt-stickers />
+            </div>
+            <div className="pt-scan" />
+          </div>
+        </div>
       </div>
-      <div className="scrim" aria-hidden="true" />
-      <div className="glass-rail" aria-hidden="true" />
 
       <HeroChrome />
       <nav className="top-links" data-top-links aria-label="Quick links">
-        <a href={SITE.cv} download="Yoav-Dory-CV.pdf">
-          CV
-        </a>
+        <a href="#cv">CV</a>
         <a href="#projects">Projects</a>
         <a href="#contact">Contact</a>
       </nav>
@@ -494,14 +451,13 @@ export default function App() {
       <div className="grain" ref={grainRef} aria-hidden="true" />
 
       <main className="content">
-        <Hero />
-        <Resume />
+        <Hero onOpenCv={() => setCvOpen(true)} />
         <Marquee />
         <Works onOpen={setOpenId} />
         <Contact />
       </main>
       <ProjectDetail id={openId} onClose={() => setOpenId(null)} />
+      <CvPanel open={cvOpen} onClose={() => setCvOpen(false)} />
     </>
   )
 }
-

@@ -1,5 +1,5 @@
 /**
- * Scroll-driven motion and pointer effects, on top of the stage's camera choreography.
+ * Scroll-driven motion and pointer effects.
  * Everything here writes CSS variables or transforms from one per-frame call; the stylesheet
  * turns the variables into motion. Under prefers-reduced-motion only the end states are set.
  */
@@ -53,12 +53,10 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
     if (el.classList.contains('wk-card-title')) return
     splitLetters(el)
   })
-  const entries = q<HTMLElement>('.tl-entry')
-  const resumeHead = document.querySelector<HTMLElement>('.resume-head')
   const contact = document.querySelector<HTMLElement>('.contact-card')
   const marquee = q<HTMLElement>('[data-marquee-row]')
   // only the elements that use the speed get it, so a change doesn't restyle the whole page
-  const velHosts = q<HTMLElement>('.wk-track, .timeline')
+  const velHosts = q<HTMLElement>('.wk-track')
   let vel = 0
   let lastVel = NaN
   let lastE = -1
@@ -97,18 +95,6 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
     })
     lastE = e
 
-    // CV: each entry flips up into place as it reaches the reading line, and peels away above it
-    entries.forEach((el) => {
-      const r = el.getBoundingClientRect()
-      const inn = opts.reduce ? 1 : ramp(r.top, vh * 0.98, vh * 0.42)
-      const out = opts.reduce ? 0 : ramp(r.top, vh * 0.02, -vh * 0.55)
-      el.style.setProperty('--in', inn.toFixed(3))
-      el.style.setProperty('--out', out.toFixed(3))
-    })
-    if (resumeHead) {
-      const r = resumeHead.getBoundingClientRect()
-      resumeHead.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, vh * 0.5)).toFixed(3))
-    }
     if (contact) {
       const r = contact.getBoundingClientRect()
       contact.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, Math.max(r.top + (document.documentElement.scrollHeight - vh - window.scrollY), vh * 0.35) + 1)).toFixed(3))

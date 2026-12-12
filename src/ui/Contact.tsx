@@ -12,7 +12,7 @@ export function Contact() {
         Get in touch
       </h2>
       <p className="contact-body">
-        Looking for a student developer or product role. If you are hiring, or want to talk about one of the projects, email is the fastest way to reach me.
+        Want to talk about one of the projects, swap ideas or build something together? Email is the fastest way to reach me.
       </p>
       <ul className="contact-links">
         <li>

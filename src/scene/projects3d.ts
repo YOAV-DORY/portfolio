@@ -502,11 +502,11 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
   }
   const coarse = window.matchMedia('(pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.25 : 1.5))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1 : 1.25))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NeutralToneMapping
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap
   const pmrem = new THREE.PMREMGenerator(renderer)
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
   renderer.autoClear = false
@@ -522,7 +522,8 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
     const key = new THREE.DirectionalLight('#fff1de', 2.2)
     key.position.set(-3, 5, 4)
     key.castShadow = true
-    key.shadow.mapSize.setScalar(coarse ? 512 : 1024)
+    key.shadow.mapSize.setScalar(coarse ? 256 : 512)
+    key.shadow.radius = 3
     const sc = key.shadow.camera as THREE.OrthographicCamera
     sc.left = sc.bottom = -4
     sc.right = sc.top = 4

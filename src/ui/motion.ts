@@ -170,6 +170,40 @@ export function initHover(opts: { reduce: boolean }) {
 
   if (!fine || opts.reduce) return () => offs.forEach((f) => f())
 
+  // link labels decode on hover: the letters run through random ones and settle left to right
+  const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  const decode = (el: HTMLElement) => {
+    if (el.dataset.decoding) return
+    const node = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.textContent!.trim()) as Text | undefined
+    if (!node) return
+    const final = (el.dataset.label ??= node.textContent!)
+    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.textContent!.trim())
+    el.dataset.decoding = '1'
+    // hold the width so the pill doesn't jitter while the letters change
+    el.style.minWidth = `${el.getBoundingClientRect().width}px`
+    const t0 = performance.now()
+    const step = (t: number) => {
+      const k = (t - t0) / 420
+      if (k >= 1) {
+        node.textContent = final
+        el.style.minWidth = ''
+        delete el.dataset.decoding
+        return
+      }
+      const settled = Math.floor(k * final.length * 1.1)
+      node.textContent = Array.from(final)
+        .map((c, i) => {
+          if (i < settled || c === ' ') return c
+          const r = GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
+          return c === c.toLowerCase() ? r.toLowerCase() : r
+        })
+        .join('')
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  document.querySelectorAll<HTMLElement>('.top-links a, .contact-links a, .hero-chrome a, .resume-cv').forEach((el) => on(el, 'pointerenter', () => decode(el)))
+
   // the cursor: a dot that tracks exactly and a ring that trails, growing over anything clickable
   const ring = document.createElement('div')
   ring.className = 'cursor-ring'

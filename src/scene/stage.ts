@@ -7,38 +7,8 @@
 // small parallax orbit around the focus point. Depth of field and grain follow Sen Zheng's
 // sen-3d-resume (MIT, see THIRD_PARTY_NOTICES.md), whose stop/dwell camera this is modelled on.
 import * as THREE from 'three'
-import { EffectComposer, EffectPass, RenderPass, DepthOfFieldEffect, SMAAEffect, Effect, EffectAttribute } from 'postprocessing'
+import { EffectComposer, EffectPass, RenderPass, DepthOfFieldEffect, SMAAEffect, ChromaticAberrationEffect, VignetteEffect } from 'postprocessing'
 
-// An even ink contour from depth: wherever the depth jumps (silhouette, ears, chin, collar) a line
-// of the same width is drawn from every angle, like a hand-inked cel.
-class InkEffect extends Effect {
-  constructor() {
-    super(
-      'Ink',
-      `
-      uniform vec3 uInk;
-      uniform float uStrength;
-      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-        vec2 px = texelSize * 2.0;
-        float c = getViewZ(depth);
-        float l = getViewZ(readDepth(uv - vec2(px.x, 0.0)));
-        float r = getViewZ(readDepth(uv + vec2(px.x, 0.0)));
-        float u = getViewZ(readDepth(uv + vec2(0.0, px.y)));
-        float d = getViewZ(readDepth(uv - vec2(0.0, px.y)));
-        float e = max(max(abs(l - c), abs(r - c)), max(abs(u - c), abs(d - c)));
-        float edge = smoothstep(0.02, 0.05, e) * uStrength;
-        outputColor = vec4(mix(inputColor.rgb, uInk, edge * 0.85), inputColor.a);
-      }`,
-      {
-        attributes: EffectAttribute.DEPTH,
-        uniforms: new Map<string, THREE.Uniform>([
-          ['uInk', new THREE.Uniform(new THREE.Color('#2b211d'))],
-          ['uStrength', new THREE.Uniform(1)],
-        ]),
-      },
-    )
-  }
-}
 import { makeStickerTexture, type StickerSpec } from './stickers'
 
 export type Stop = {
@@ -61,12 +31,14 @@ export type StageApi = {
   setMobile: (m: boolean) => void
   /** Smoothed scroll speed in px per frame: the camera leans into fast scrolling. */
   setVelocity: (v: number) => void
+  /** Start the opening scan (called as the preloader leaves). */
+  startIntro: () => void
   dispose: () => void
 }
 
 const IMG = 800 // source photo size
 const EXT = 0.55 // the shirt runs this far below the photo (relief units), so it leaves the frame
-const SEG_X = 260
+const SEG_X = 220
 const DEPTH_SCALE = 0.36
 /** Inflation: radius (relief units) over which the edge rounds off, and how far it pushes out. */
 const ROUND_R = 0.17
@@ -213,7 +185,10 @@ function sampleDepth(d: Depth, u: number, v: number) {
 }
 
 const vert = /* glsl */ `
+  uniform float uInflate;
+  uniform float uBreath;
   varying vec2 vUv;
+  varying float vZ;
   #ifdef BACK
     attribute vec2 uvIn;
     varying vec2 vUvIn;
@@ -222,10 +197,16 @@ const vert = /* glsl */ `
   varying vec3 vView;
   void main() {
     vUv = uv;
+    vZ = position.z;
     #ifdef BACK
       vUvIn = uvIn;
     #endif
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vec3 p = vec3(position.xy, position.z * uInflate);
+    // breathing: the chest and shoulders rise a hair, the head stays where it is
+    float chest = smoothstep(0.5, 0.95, uv.y);
+    p.y += uBreath * 0.0035 * chest;
+    p.z += uBreath * 0.006 * chest * uInflate;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vView = -mv.xyz;
     vNormal = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * mv;
@@ -240,7 +221,11 @@ const frag = /* glsl */ `
   uniform vec3 uKey;
   uniform vec3 uFill;
   uniform sampler2D uAO;
+  uniform float uReveal; // intro scan: rows below this (image v) are not built yet
+  uniform float uTime;
+  uniform vec3 uBase;
   varying vec2 vUv;
+  varying float vZ;
   varying vec3 vNormal;
   varying vec3 vView;
   #ifdef BACK
@@ -248,58 +233,67 @@ const frag = /* glsl */ `
   #endif
   void main() {
     vec2 uv = vec2(vUv.x, clamp(vUv.y, 0.0, 0.999));
-    float m = texture2D(uMask, uv).r;
+    // Below the photo's row 660 (arms, the frame's edge) the shirt is carried on from that row.
+    const float CUT = 660.0 / 800.0; // v runs from 0 at the photo's top to 1.55 at the plane's bottom
+    // the photo's own cut-out alpha (800 px, soft hair) above the cut, the extended mask below it
+    vec4 tex = texture2D(uMap, uv);
+    float m = vUv.y < CUT ? tex.a : texture2D(uMask, uv).r;
     #ifndef WALL
       if (m < 0.5) discard;
     #endif
-    vec3 col = texture2D(uMap, uv).rgb;
-    // Below the photo's row 660 (arms, the frame's edge) the shirt is carried on from that row,
-    // blurred sideways so it reads as cloth rather than stretched pixels.
-    const float CUT = 660.0 / 800.0; // v runs from 0 at the photo's top to 1.55 at the plane's bottom
+    if (vUv.y > uReveal) discard;
+    vec3 col = tex.rgb;
     if (vUv.y > CUT - 0.03) {
       vec3 ext = vec3(0.0);
       for (int i = -4; i <= 4; i++) ext += texture2D(uMap, vec2(vUv.x + float(i) * 0.006, CUT)).rgb;
       ext /= 9.0;
-      ext *= mix(1.0, 0.84, clamp((vUv.y - CUT) / 0.7, 0.0, 1.0));
+      ext *= mix(1.0, 0.86, clamp((vUv.y - CUT) / 0.7, 0.0, 1.0));
       col = mix(col, ext, smoothstep(CUT - 0.03, CUT + 0.03, vUv.y));
     }
     #ifdef BACK
-      // the far side: the same colours, softened and in shade
-      // the far side carries the colours of the edge it continues (hair round the head, shirt round
-      // the body), slightly blurred and in shade, so a turned figure shows a side, not a grey slab
+      // the far side and the side wall carry the colour of the edge they continue (hair round the
+      // head, shirt round the body), softened and in shade
       col = texture2D(uMap, vec2(vUvIn.x, clamp(vUvIn.y, 0.0, 0.999)), 1.5).rgb;
-      col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.3);
       #ifdef WALL
-        col *= 0.6; // the side turns out of the light
+        col *= 0.74;
       #else
-        col *= 0.72; // the far side sits in shade
+        col *= 0.8;
       #endif
     #endif
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
-    // The photo already carries its own light: relight gently so the volume reads when the camera turns.
-    float key = max(dot(n, normalize(uKey)), 0.0);
+    vec3 L = normalize(uKey);
+    // The photo already carries its studio light, so the relight is gentle: a soft wrap-around key
+    // that follows the pointer, enough for the volume to read as the camera turns, never a cartoon band.
+    float key = clamp((dot(n, L) + 0.35) / 1.35, 0.0, 1.0);
     float fill = max(dot(n, normalize(uFill)), 0.0);
-    // Animation-film light: a soft key with a little sheen, so the form reads like a render.
-    // cel bands: a shadow tone, a lit tone and a small highlight step, softened so they don't alias
-    float shade = 0.66 + 0.34 * smoothstep(0.22, 0.36, key) + 0.08 * smoothstep(0.78, 0.86, key) + 0.05 * fill;
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    vec3 h = normalize(normalize(uKey) + v);
-    float sheen = pow(max(dot(n, h), 0.0), 28.0);
+    float shade = 0.86 + 0.2 * key + 0.04 * fill;
     col *= shade;
-    // cavities from the depth map, and the form turning away from the eye at the silhouette
-    col *= 1.0 - 0.42 * texture2D(uAO, uv).r;
+    // cavities from the depth map (eye sockets, under the chin, the collar)
+    col *= 1.0 - 0.2 * texture2D(uAO, uv).r;
     float facing = max(dot(n, v), 0.0);
-    #ifndef WALL
-      col *= mix(0.62, 1.0, smoothstep(0.0, 0.55, facing));
-    #endif
-    #ifndef BACK
-      // a light shade where the form turns away (the ink contour itself is drawn in post)
-      col *= mix(0.8, 1.0, smoothstep(0.05, 0.2, facing));
-    #endif
-    // a thin warm bounce on the side away from the key, and a soft cool sheen toward it
-    col += rim * vec3(1.0, 0.78, 0.62) * 0.1 * (1.0 - key);
-    col += sheen * vec3(0.9, 0.95, 1.0) * 0.07;
+    col *= mix(0.84, 1.0, smoothstep(0.0, 0.4, facing));
+    // a soft skin sheen toward the key, and a cool studio rim at the silhouette
+    vec3 h = normalize(L + v);
+    float sheen = pow(max(dot(n, h), 0.0), 36.0);
+    col += sheen * vec3(1.0, 0.97, 0.94) * 0.045;
+    float rim = pow(1.0 - facing, 4.0);
+    col += rim * vec3(0.95, 0.97, 1.0) * 0.07;
+    // intro scan: a thin warm line builds the figure top to bottom, with depth contours just behind it
+    float behind = uReveal - vUv.y;
+    if (behind < 0.22) {
+      float band = 1.0 - smoothstep(0.0, 0.22, behind);
+      float iso = abs(fract(vZ * 46.0) - 0.5);
+      float contour = (1.0 - smoothstep(0.0, 0.08, iso)) * band;
+      col = mix(col, vec3(0.64, 0.3, 0.13), contour * 0.55);
+      float line = 1.0 - smoothstep(0.0, 0.01, behind);
+      float glow = 1.0 - smoothstep(0.0, 0.06, behind);
+      col = mix(col, vec3(1.0, 0.95, 0.86), line);
+      col += vec3(0.75, 0.42, 0.2) * glow * glow * 0.35;
+    }
+    // the bust fades into the paper below the chest, as a studio portrait would, rather than showing
+    // the photo's cut-off arms
+    col = mix(col, uBase, smoothstep(0.92, 1.32, vUv.y));
     col = mix(col, uFogColor, uFog);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -324,9 +318,10 @@ const bgFrag = /* glsl */ `
   }
 `
 
-type LiveSticker = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; born: number; dying: number; rot: number; size: number; delay: number }
+type LiveSticker = { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; born: number; dying: number; rot: number; size: number; delay: number; v: number }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const smooth = (t: number) => t * t * (3 - 2 * t)
 
 export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onReady: () => void): Promise<StageApi> {
@@ -351,7 +346,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   scene.add(bg)
 
   const [photo, depthImg, maskImg] = await Promise.all([
-    loadImage('/assets/yoav-toon.webp'),
+    loadImage('/assets/yoav.webp'),
     loadImage('/assets/yoav-depth.png'),
     loadImage('/assets/yoav-mask.png'),
   ])
@@ -459,6 +454,11 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       uKey: { value: new THREE.Vector3(-0.55, 0.6, 0.75) },
       uFill: { value: new THREE.Vector3(0.7, 0.1, 0.6) },
       uAO: { value: cavityTexture(depth) },
+      uReveal: { value: reduceMotion() ? 9 : -0.05 },
+      uInflate: { value: reduceMotion() ? 1 : 0.12 },
+      uTime: { value: 0 },
+      uBreath: { value: 0 },
+      uBase: { value: new THREE.Color('#ebe8e1') },
     },
     vertexShader: vert,
     fragmentShader: frag,
@@ -470,6 +470,10 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   backMat.uniforms.uMap.value = map
   backMat.uniforms.uMask.value = mask
   backMat.uniforms.uAO.value = reliefMat.uniforms.uAO.value
+  // the intro's scan and inflation drive all three shells together
+  backMat.uniforms.uReveal = reliefMat.uniforms.uReveal
+  backMat.uniforms.uInflate = reliefMat.uniforms.uInflate
+  backMat.uniforms.uBreath = reliefMat.uniforms.uBreath
   backMat.defines = { BACK: 1 }
   const back = new THREE.Mesh(backGeo, backMat)
 
@@ -592,15 +596,19 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   const dof = new DepthOfFieldEffect(camera, { focusDistance: 2, focusRange: 0.6, bokehScale: 2, resolutionScale: 0.5 })
   const focusPoint = new THREE.Vector3()
   dof.target = focusPoint
-  composer.addPass(new EffectPass(camera, dof))
-  const ink = new InkEffect()
-  composer.addPass(new EffectPass(camera, ink))
+  const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.22 })
+  composer.addPass(new EffectPass(camera, dof, vignette))
+  // fast scrolling splits the colours a little at the frame's edges (off when still: no extra pass)
+  const chroma = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0, 0), radialModulation: true, modulationOffset: 0.25 })
+  const chromaPass = new EffectPass(camera, chroma)
+  chromaPass.enabled = false
+  composer.addPass(chromaPass)
   composer.addPass(new EffectPass(camera, new SMAAEffect()))
 
   // ---------------------------------------------------------------- stickers
   const stickerGroup = new THREE.Group()
   figure.add(stickerGroup)
-  let live: LiveSticker[] = []
+  let stickers: LiveSticker[] = []
   let stickerKey = ''
   const textureCache = new Map<string, Promise<THREE.Texture>>()
   const getTexture = (s: StickerSpec) => {
@@ -638,14 +646,14 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     pivot.add(mesh)
     pivot.scale.setScalar(0.001)
     stickerGroup.add(pivot)
-    live.push({ mesh: pivot as unknown as THREE.Mesh, mat, born: now, dying: 0, rot, size: h, delay: i * 0.07 })
+    stickers.push({ mesh: pivot as unknown as THREE.Mesh, mat, born: now, dying: 0, rot, size: h, delay: i * 0.07, v: s.at[1] / IMG })
   }
 
   const setStickers = (set: StickerSpec[] | null, key: string) => {
     if (key === stickerKey) return
     stickerKey = key
     const now = performance.now() / 1000
-    live.forEach((l) => (l.dying = l.dying || now))
+    stickers.forEach((l) => (l.dying = l.dying || now))
     if (set) set.forEach((s, i) => void placeSticker(s, i, now))
   }
 
@@ -665,6 +673,34 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
   let velTarget = 0
   let vel = 0
   let introT0 = -1
+  let introDone = false
+  let introGo = false
+  const bornAt = performance.now()
+  let lastSig = 0
+  let lastStickers = -1
+  let stickerBusy = false
+  let forceFrames = 2
+  // Adaptive resolution: if frames run long, step the pixel ratio down (and back up when there's room).
+  const maxDpr = Math.min(window.devicePixelRatio, 1.5)
+  let dpr = maxDpr
+  let slow = 0
+  let fast = 0
+  const adapt = (dt: number) => {
+    if (dt > 0.028) slow++
+    else if (dt < 0.014) fast++
+    if (slow > 40 && dpr > 1) {
+      dpr = Math.max(1, dpr - 0.25)
+      slow = fast = 0
+      renderer.setPixelRatio(dpr)
+      resize()
+    } else if (fast > 240 && dpr < maxDpr) {
+      dpr = Math.min(maxDpr, dpr + 0.25)
+      slow = fast = 0
+      renderer.setPixelRatio(dpr)
+      resize()
+    }
+    if (slow + fast > 300) slow = fast = 0
+  }
 
   const blendStops = (kk: number) => {
     const n = stops.length - 1
@@ -689,7 +725,8 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     }
   }
 
-  const resize = () => {
+  function resize() {
+    forceFrames = 2
     const w = window.innerWidth, h = window.innerHeight
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
@@ -730,26 +767,40 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
       pointer.y = Math.cos(window.scrollY / 900) * 0.3
     }
     vel = lerp(vel, reduce ? 0 : velTarget, 1 - Math.pow(0.02, dt))
-    if (introT0 < 0) introT0 = now
-    // intro: the camera starts far back and out of focus, then pushes in to the first stop
-    const ip = reduce ? 1 : Math.min((now - introT0) / 2200, 1)
-    const intro = 1 - (1 - ip) * (1 - ip) * (1 - ip)
+    if (introT0 < 0 && (introGo || now - bornAt > 7000)) introT0 = now
+    // Opening: a thin scan line builds the figure top to bottom (depth contours trailing it), the
+    // relief swells from flat to full depth, and the camera settles in from a wide, turned view.
+    // (screenshot tests can pin the opening at a moment with window.__introT)
+    const pinned = (window as unknown as { __introT?: number }).__introT
+    const it = pinned ?? (introT0 < 0 ? 0 : (now - introT0) / 1000)
+    const ease3 = (x: number) => 1 - Math.pow(1 - Math.min(Math.max(x, 0), 1), 3)
+    const scan = reduce ? 1 : Math.min(Math.max((it - 0.25) / 1.9, 0), 1)
+    const scanE = scan < 0.5 ? 2 * scan * scan : 1 - Math.pow(-2 * scan + 2, 2) / 2
+    reliefMat.uniforms.uReveal.value = scan >= 1 ? 9 : -0.05 + scanE * 1.68
+    reliefMat.uniforms.uInflate.value = reduce ? 1 : 0.12 + 0.88 * ease3((it - 0.6) / 1.9)
+    const intro = reduce ? 1 : ease3((it - 0.1) / 2.8)
+    introDone = intro >= 1
     const pe = reduce ? 0 : 1 - Math.pow(0.002, dt)
-    pointer.sx = lerp(pointer.sx, pointer.x, pe)
-    pointer.sy = lerp(pointer.sy, pointer.y, pe)
+    // behind the washed-out gallery the figure holds still, so frames can be skipped
+    const live = 1 - Math.min(1, cur.fog * 1.4)
+    pointer.sx = lerp(pointer.sx, pointer.x * live, pe)
+    pointer.sy = lerp(pointer.sy, pointer.y * live, pe)
 
-    // fov 36 (was 30): same framing from closer in, so the head foreshortens as the camera turns
-    const dist = cur.dist * 0.825 * (mobile ? 1.32 : 1) * (1 + (1 - intro) * 0.9)
-    // The pointer swings the camera round the figure (enough to see its volume), and a slow idle
-    // sway keeps it alive when nothing moves.
-    const idle = reduce ? 0 : Math.sin(now / 2600) * 2.2
-    const kick = Math.max(-12, Math.min(12, vel * 0.5))
-    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 13 + idle + kick + (1 - intro) * -24)
-    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 8 + (1 - intro) * 10 + (reduce ? 0 : Math.sin(now / 3700) * 0.8))
-    // the key light follows the pointer a little, so the shading moves across the face
-    keyDir.set(-0.55 + pointer.sx * 0.5, 0.6 - pointer.sy * 0.3, 0.75)
+    // fov 36: the camera stays close, so small turns already show the head's depth
+    const dist = cur.dist * 0.825 * (mobile ? 1.32 : 1) * (1 + (1 - intro) * 0.55)
+    // A realistic relief only holds up at small angles, so the pointer and the idle sway turn the
+    // camera a few degrees: enough parallax to read the volume, never enough to show the edges.
+    const idle = reduce ? 0 : Math.sin(now / 2600) * 1.4 * live
+    const kick = Math.max(-5, Math.min(5, vel * 0.25))
+    const yaw = THREE.MathUtils.degToRad(cur.yaw + pointer.sx * 7 + idle + kick + (1 - intro) * -16)
+    const pitch = THREE.MathUtils.degToRad(cur.pitch - pointer.sy * 5 + (1 - intro) * 7 + (reduce ? 0 : Math.sin(now / 3700) * 0.6 * live))
+    // the key light follows the pointer, like a studio light carried round the sitter
+    keyDir.set(-0.45 + pointer.sx * 0.9, 0.55 - pointer.sy * 0.6, 0.8)
     reliefMat.uniforms.uKey.value.copy(keyDir)
     backMat.uniforms.uKey.value.copy(keyDir)
+    // a slow breath (in a little quicker than out), stilled behind the gallery
+    const bp = (now / 4200) % 1
+    reliefMat.uniforms.uBreath.value = reduce ? 0 : (bp < 0.4 ? Math.sin((bp / 0.4) * Math.PI / 2) : Math.cos(((bp - 0.4) / 0.6) * Math.PI / 2)) * live
     const look = cur.look
     camera.position.set(
       look.x + dist * Math.sin(yaw) * Math.cos(pitch),
@@ -769,12 +820,16 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     dof.bokehScale = cur.bokeh + (1 - intro) * 8
     reliefMat.uniforms.uFog.value = cur.fog
     backMat.uniforms.uFog.value = cur.fog
-    ;(ink.uniforms.get('uStrength') as THREE.Uniform).value = Math.max(0, 1 - cur.fog * 1.6)
+    // colour split on fast scrolling, eased off when the page is still
+    const ca = reduce ? 0 : Math.min(Math.abs(vel) * 0.00006, 0.0022)
+    chroma.offset.set(ca, ca * 0.5)
+    chromaPass.enabled = ca > 0.00015
     const stickerAlpha = Math.min(1, Math.max(0, 1 - cur.fog * 1.7))
 
     // stickers: pop in with an overshoot, peel out quickly
     const t = now / 1000
-    live = live.filter((l) => {
+    stickerBusy = false
+    stickers = stickers.filter((l) => {
       if (l.dying) {
         const p = (t - l.dying) / 0.22
         if (p >= 1) {
@@ -784,16 +839,36 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
           return false
         }
         l.mesh.scale.setScalar(Math.max(0.001, 1 - smooth(p)))
+        stickerBusy = true
         return true
       }
       l.mat.opacity = stickerAlpha
+      // during the opening scan a sticker waits until the line has built the part it sits on
+      if (reliefMat.uniforms.uReveal.value < l.v + 0.04) {
+        l.born = t
+        l.mesh.scale.setScalar(0.001)
+        stickerBusy = true
+        return true
+      }
       const p = Math.min(Math.max((t - l.born - l.delay) / 0.45, 0), 1)
       const s = p === 0 ? 0.001 : 1 + Math.sin(p * Math.PI) * 0.18 * (1 - p) - (1 - p) * (1 - p) * (1 - p)
       l.mesh.scale.setScalar(Math.max(0.001, reduce ? 1 : s))
+      if (p < 1 || Math.abs(l.mat.opacity - stickerAlpha) > 1e-3) stickerBusy = true
       return true
     })
 
-    composer.render(dt)
+    // Render only when something on screen changed: a still page (or the held figure behind the
+    // gallery) costs no GPU time at all.
+    camera.updateMatrixWorld()
+    const sig = camera.matrixWorld.elements.reduce((acc, e, i) => acc + e * (i + 1), 0) + cur.fog * 7 + cur.bokeh * 3 + ca * 1e4
+    const moving = !introDone || Math.abs(sig - lastSig) > 1e-5 || stickerGroup.children.length !== lastStickers || stickerBusy
+    lastSig = sig
+    lastStickers = stickerGroup.children.length
+    if (moving || forceFrames > 0) {
+      forceFrames = Math.max(0, forceFrames - 1)
+      composer.render(dt)
+      adapt(dt)
+    }
     if (visible) raf = requestAnimationFrame(tick)
   }
   raf = requestAnimationFrame(tick)
@@ -804,6 +879,7 @@ export async function createStage(canvas: HTMLCanvasElement, stops: Stop[], onRe
     setStickers,
     setMobile: (m) => (mobile = m),
     setVelocity: (v) => (velTarget = v),
+    startIntro: () => (introGo = true),
     dispose: () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)

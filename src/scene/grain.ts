@@ -11,18 +11,18 @@ function makeTile() {
   const d = img.data
   for (let i = 0; i < TILE * TILE; i++) {
     const h = Math.random()
-    let r = 1, gg = 1, b = 1
+    // a transparent tile with only the specks, so the layer blends normally (a full-screen
+    // multiply layer makes the browser re-composite the whole page on every scrolled frame)
+    let a = 0
     if (h < 0.3) {
       const dark = Math.random() < 0.5
-      const k = (h / 0.3) * (dark ? 0.9 : 1.6)
-      r = Math.min(1, (dark ? 0.2 : 1.0) * k + 0.08)
-      gg = Math.min(1, (dark ? 0.4 : 1.0) * k + 0.08)
-      b = Math.min(1, (dark ? 0.45 : 1.0) * k + 0.08)
+      const k = h / 0.3
+      a = dark ? 0.9 * (1 - k * 0.8) : 0
     }
-    d[i * 4] = r * 255
-    d[i * 4 + 1] = gg * 255
-    d[i * 4 + 2] = b * 255
-    d[i * 4 + 3] = 255
+    d[i * 4] = 40
+    d[i * 4 + 1] = 62
+    d[i * 4 + 2] = 70
+    d[i * 4 + 3] = a * 255
   }
   g.putImageData(img, 0, 0)
   return c.toDataURL('image/png')

@@ -5,17 +5,17 @@ import type { StickerSpec } from './stickers'
 
 export const STOPS: Stop[] = [
   // 0 hero: face big and centred, About text over the shirt
-  { look: [0, -0.12, 0], yaw: -10, pitch: 4, dist: 2.25, shift: 0, bokeh: 1.5, fog: 0 },
+  { look: [0, -0.12, 0], yaw: -5, pitch: 3, dist: 2.25, shift: 0, bokeh: 1.5, fog: 0 },
   // 1-5 CV entries: figure on the left, a different angle per entry
-  { look: [0.02, -0.06, 0], yaw: -21, pitch: 5, dist: 1.80, shift: 0.2, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.1, 0], yaw: 20, pitch: -4, dist: 2.10, shift: 0.21, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.04, 0], yaw: -18, pitch: 9, dist: 1.70, shift: 0.19, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.14, 0], yaw: 21, pitch: 2, dist: 2.25, shift: 0.22, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.08, 0], yaw: -17, pitch: -6, dist: 2.20, shift: 0.21, bokeh: 1.5, fog: 0 },
+  { look: [0.02, -0.06, 0], yaw: -9, pitch: 4, dist: 1.80, shift: 0.2, bokeh: 1.5, fog: 0 },
+  { look: [0.0, -0.1, 0], yaw: 8, pitch: -3, dist: 2.10, shift: 0.21, bokeh: 1.5, fog: 0 },
+  { look: [0.0, -0.04, 0], yaw: -8, pitch: 6, dist: 1.70, shift: 0.19, bokeh: 1.5, fog: 0 },
+  { look: [0.0, -0.14, 0], yaw: 9, pitch: 2, dist: 2.25, shift: 0.22, bokeh: 1.5, fog: 0 },
+  { look: [0.0, -0.08, 0], yaw: -7, pitch: -4, dist: 2.20, shift: 0.21, bokeh: 1.5, fog: 0 },
   // 6 projects: pulled back, washed out behind the cards
   { look: [0, -0.16, 0], yaw: 0, pitch: 0, dist: 2.50, shift: 0, bokeh: 9, fog: 0.86 },
   // 7 contact: back to the face
-  { look: [0, -0.2, 0], yaw: 6, pitch: 2, dist: 2.45, shift: 0, bokeh: 1.5, fog: 0 },
+  { look: [0, -0.2, 0], yaw: 3, pitch: 2, dist: 2.45, shift: 0, bokeh: 1.5, fog: 0 },
 ]
 
 type A = StickerSpec['art']

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import Lenis from 'lenis'
 import { SITE } from './content/site'
 import { ABOUT_LEAD, AboutText } from './ui/about'
@@ -93,11 +93,85 @@ function HeroChrome() {
   )
 }
 
+// Opening: a paper card counts up while the 3D figure loads, then splits open; the figure is then
+// scanned in line by line behind it (stage.ts) and the title rises.
+function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [phase, setPhase] = useState<'count' | 'open' | 'gone'>('count')
+  const loadingRef = useRef(loading)
+  loadingRef.current = loading
+  const exitRef = useRef(onExit)
+  exitRef.current = onExit
+  useEffect(() => {
+    const el = ref.current!
+    const num = el.querySelector<HTMLElement>('[data-pl-count]')!
+    const bar = el.querySelector<HTMLElement>('[data-pl-bar]')!
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const t0 = performance.now()
+    let shown = 0
+    let raf = 0
+    let timer = 0
+    const frame = (now: number) => {
+      const t = (now - t0) / 1000
+      // while loading, creep toward 90; once loaded (and after a short minimum), run to 100
+      const target = loadingRef.current || t < 0.9 ? Math.min(90, 100 * (1 - Math.exp(-t / 1.1))) : 100
+      shown = reduce ? target : target === 100 ? Math.min(100, shown + Math.max((100 - shown) * 0.16, 1.5)) : shown + (target - shown) * 0.08
+      const n = Math.min(100, Math.round(shown))
+      num.textContent = String(n).padStart(3, '0')
+      bar.style.transform = `scaleX(${shown / 100})`
+      if (n >= 100) {
+        document.documentElement.classList.add('is-entered')
+        setPhase('open')
+        exitRef.current()
+        timer = window.setTimeout(() => setPhase('gone'), reduce ? 0 : 1400)
+        return
+      }
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(timer)
+    }
+  }, [])
+  if (phase === 'gone') return null
+  const name = 'Yoav Dory'
+  return (
+    <div className={`preloader${phase === 'open' ? ' is-open' : ''}`} ref={ref} aria-hidden="true">
+      <div className="pl-panel pl-panel-top" />
+      <div className="pl-panel pl-panel-bottom" />
+      <div className="pl-content">
+        <div className="pl-meta">
+          <span>Portfolio</span>
+          <span>2026</span>
+        </div>
+        <div className="pl-name">
+          {name.split('').map((c, i) => (
+            <span key={i} style={{ '--i': i } as CSSProperties}>
+              {c === ' ' ? '\u00a0' : c}
+            </span>
+          ))}
+        </div>
+        <div className="pl-foot">
+          <span className="pl-role">Student developer &amp; product builder</span>
+          <span className="pl-count" data-pl-count>
+            000
+          </span>
+        </div>
+        <div className="pl-bar">
+          <i data-pl-bar />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const grainRef = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(true)
+  const introRef = useRef<() => void>(() => {})
   const [openId, setOpenId] = useState<string | null>(null)
   const openRef = useRef<string | null>(null)
   useEffect(() => {
@@ -304,6 +378,8 @@ export default function App() {
           if (disposed) return a.dispose()
           api = a
           api.setMobile(mobileMq.matches)
+          introRef.current = () => a.startIntro()
+          if (document.documentElement.classList.contains('is-entered')) a.startIntro()
           pts = anchors()
         })
         .catch(() => {
@@ -338,9 +414,7 @@ export default function App() {
       <a className="skip-link" href="#cv">
         Skip to CV
       </a>
-      <div className={`loading-screen${loading ? '' : ' is-hidden'}`} aria-hidden="true">
-        <div className="loading-ring" />
-      </div>
+      <Preloader loading={loading} onExit={() => introRef.current()} />
 
       <div className="scene-bg" ref={stageRef} aria-hidden="true">
         <img className="scene-fallback" src="/assets/yoav.webp" alt="" width={800} height={800} />

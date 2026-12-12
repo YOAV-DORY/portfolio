@@ -30,8 +30,8 @@ export const ABOUT: Array<{ text: string; bold?: boolean }> = [
   { text: 'backend engineer at Pagaya', bold: true },
   { text: ' and a ' },
   { text: 'Computer Science & Entrepreneurship student', bold: true },
-  { text: ' at Reichman University, with a ' },
-  { text: 'GPA of 92', bold: true },
+  { text: ' at Reichman University, with\u00a0a ' },
+  { text: 'GPA\u00a0of\u00a092', bold: true },
   { text: '. Before university I served as a ' },
   { text: 'Combat ICT Officer in the IDF Paratroopers Brigade', bold: true },
   { text: ', where I ' },
@@ -50,6 +50,9 @@ export const LANGUAGES = 'Hebrew (native) · English (fluent)'
 export type Entry = { role: string; org: string; dates?: string; bullets: string[] }
 /** highlights: the one or two lines a skimming reader sees on the row itself, without opening it. */
 export type Track = { title: string; summary: string; highlights: string[]; entries: Entry[] }
+
+/** Current job, shown first in the CV sheet. Add bullets here when there is something to say about the work. */
+export const WORK: Entry = { role: 'Backend Engineer', org: 'Pagaya', dates: '2026–today', bullets: [] }
 
 export const TRACKS: Track[] = [
   {

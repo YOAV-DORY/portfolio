@@ -97,7 +97,9 @@ export function createMotion(opts: { reduce: boolean; velocity: () => number }) 
 
     if (contact) {
       const r = contact.getBoundingClientRect()
-      contact.style.setProperty('--in', (opts.reduce ? 1 : ramp(r.top, vh * 1.0, Math.max(r.top + (document.documentElement.scrollHeight - vh - window.scrollY), vh * 0.35) + 1)).toFixed(3))
+      const cin = (opts.reduce ? 1 : ramp(r.top, vh * 1.0, Math.max(r.top + (document.documentElement.scrollHeight - vh - window.scrollY), vh * 0.35) + 1)).toFixed(3)
+      contact.style.setProperty('--in', cin)
+      contact.closest<HTMLElement>('.contact')?.style.setProperty('--in', cin)
     }
 
     // the marquee bands: carried by the scroll, pushed harder by its speed

@@ -2105,3 +2105,374 @@ html.is-built .about-title .ch {
     transition: none;
   }
 }
+
+/* ---------- round 7: closing frame with the photo beside "Get in touch" (light) ---------- */
+.contact {
+  position: relative;
+  justify-content: center;
+  padding: 12vh 4vw 6vh;
+  color: var(--sn-ink);
+  overflow: hidden;
+}
+.ct-type {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 14vh;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2.4vw;
+  font-family: var(--sn-serif);
+  font-weight: 600;
+  font-size: clamp(96px, 19vw, 320px);
+  line-height: 0.8;
+  letter-spacing: -0.015em;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(28, 27, 24, 0.15);
+  pointer-events: none;
+  user-select: none;
+}
+.ct-type span {
+  display: block;
+  opacity: var(--in, 1);
+  transform: translate3d(calc((1 - var(--in, 1)) * -26vw), 0, 0);
+}
+.ct-type span:last-child {
+  transform: translate3d(calc((1 - var(--in, 1)) * 26vw), 0, 0);
+}
+.ct-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 2vw;
+  width: min(1240px, 100%);
+}
+.ct-photo {
+  --k: clamp(0, calc(var(--in, 1) * 1.4 - 0.15), 1);
+  position: relative;
+  justify-self: end;
+  width: min(78vh, 46vw);
+  aspect-ratio: 1;
+  margin: 0;
+  clip-path: inset(calc((1 - var(--k)) * 100%) -10% -10% -10%);
+  transform: translate3d(0, calc((1 - var(--k)) * 8vh), 0);
+}
+.ct-tilt,
+.ct-shadow {
+  position: absolute;
+  inset: 0;
+}
+.ct-tilt {
+  transform: perspective(1600px) translate3d(calc(var(--lx, 0) * 8px), calc(var(--ly, 0) * 5px), 0)
+    rotateY(calc(var(--lx, 0) * 3deg)) rotateX(calc(var(--ly, 0) * -2deg));
+}
+.ct-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: grayscale(calc(1 - var(--k))) contrast(calc(1 + (1 - var(--k)) * 0.12));
+}
+.ct-shadow {
+  width: 100%;
+  height: 100%;
+  filter: brightness(0) blur(24px);
+  opacity: calc(var(--k) * 0.16);
+  transform: translate3d(calc(20px - var(--lx, 0) * 16px), calc(28px - var(--ly, 0) * 10px), 0) scale(0.975);
+}
+.ct-badge {
+  position: absolute;
+  right: 4%;
+  top: 30%;
+  width: clamp(84px, 9vw, 124px);
+  transform: rotate(calc(var(--k) * 200deg)) scale(var(--k));
+  overflow: visible;
+}
+.ct-badge circle {
+  fill: var(--sn-accent);
+}
+.ct-badge text {
+  fill: var(--sn-light);
+  font-family: var(--sn-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.ct-badge .ct-badge-mid {
+  font-size: 26px;
+  letter-spacing: 0;
+}
+.contact .contact-card {
+  justify-self: start;
+  max-width: 520px;
+  padding: 0 0 4vh;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.contact .contact-status {
+  justify-content: flex-start;
+  color: var(--sn-muted);
+}
+.contact .contact-title {
+  font-size: clamp(54px, 7vw, 110px);
+  color: var(--sn-ink);
+  text-shadow: none;
+}
+.contact .contact-body {
+  margin-left: 0;
+  color: rgba(28, 27, 24, 0.78);
+  text-shadow: none;
+  font-size: clamp(16px, 1.35vw, 20px);
+}
+.contact .contact-links {
+  justify-content: flex-start;
+}
+.contact .contact-links a {
+  color: var(--sn-ink);
+  border-color: rgba(28, 27, 24, 0.22);
+  background: rgba(247, 246, 242, 0.6);
+}
+.contact .contact-links a:hover {
+  color: var(--sn-light);
+  background: var(--sn-ink);
+  border-color: var(--sn-ink);
+}
+.contact .contact-links a.is-primary {
+  color: var(--sn-light);
+  background: var(--sn-ink);
+  border-color: var(--sn-ink);
+}
+.contact .contact-links a.is-primary:hover {
+  background: var(--sn-accent);
+  border-color: var(--sn-accent);
+}
+.contact .footer {
+  color: rgba(28, 27, 24, 0.5);
+}
+.contact .footer a {
+  color: inherit;
+}
+@media (max-width: 760px) {
+  .contact {
+    padding: 10vh 20px 5vh;
+  }
+  .ct-type {
+    top: 9vh;
+    font-size: 30vw;
+    -webkit-text-stroke-width: 0.8px;
+  }
+  .ct-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .ct-photo {
+    justify-self: center;
+    width: min(86vw, 52vh);
+    margin-bottom: -6vh;
+  }
+  .contact .contact-card {
+    justify-self: center;
+    position: relative;
+    text-align: center;
+    padding: 0;
+    max-width: 440px;
+  }
+  .contact .contact-status,
+  .contact .contact-links {
+    justify-content: center;
+  }
+  .contact .contact-body {
+    margin-left: auto;
+  }
+  .contact .contact-title {
+    color: var(--sn-ink);
+  }
+}
+
+/* the small bottom-left label sat in paper-white on paper */
+.hm-bl {
+  color: var(--sn-muted);
+}
+/* no lone word on the last line of the hero text */
+.about-intro,
+.contact-body,
+.resume-intro {
+  text-wrap: pretty;
+}
+
+/* ---------- round 7: a bigger opening ---------- */
+.preloader {
+  color: var(--sn-light);
+}
+.pl-strips {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.pl-strips i {
+  flex: 1 0 0;
+  margin-right: -1px; /* no hairline gaps between shutters */
+  transition: transform 1.05s cubic-bezier(0.76, 0, 0.24, 1);
+  transition-delay: calc(var(--i) * 0.065s);
+}
+.pl-strips-ink i {
+  background: #161512;
+}
+.pl-strips-accent i {
+  background: var(--sn-accent);
+  transition-delay: calc(0.16s + var(--i) * 0.065s);
+}
+.preloader.is-open .pl-strips i {
+  transform: translate3d(0, -101%, 0);
+}
+.preloader .pl-meta,
+.preloader .pl-foot {
+  color: rgba(246, 243, 236, 0.55);
+}
+.preloader .pl-count {
+  color: var(--sn-light);
+  font-size: clamp(90px, 17vw, 280px);
+}
+.preloader .pl-bar {
+  background: rgba(246, 243, 236, 0.14);
+}
+.preloader .pl-name {
+  font-size: clamp(56px, 10vw, 170px);
+}
+.preloader.is-open .pl-content {
+  opacity: 0;
+  transform: scale(1.12);
+  filter: blur(8px);
+  transition: opacity 0.4s ease, transform 0.7s cubic-bezier(0.76, 0, 0.24, 1), filter 0.5s ease;
+}
+html.pl-bail .preloader {
+  display: none;
+}
+
+/* the photo comes in from close up and out of focus, under the shutters */
+.pt.is-in {
+  transition: clip-path 1.6s cubic-bezier(0.62, 0.02, 0.25, 1) 0.3s;
+}
+.pt-float {
+  scale: 1.34;
+  filter: blur(16px);
+  transition: scale 2.3s cubic-bezier(0.16, 1, 0.3, 1) 0.18s, filter 1.6s ease 0.25s;
+}
+.pt.is-in .pt-float {
+  scale: 1;
+  filter: blur(0);
+}
+.pt.is-in .pt-scan {
+  animation-delay: 0.3s;
+}
+.pt.is-in .pt-img {
+  transition-delay: 0.6s;
+}
+/* a soft flash as the photo lands */
+.pt-float::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(closest-side at 50% 42%, rgba(255, 244, 228, 0.95), rgba(255, 228, 200, 0.4) 45%, rgba(255, 228, 200, 0) 75%);
+  mix-blend-mode: screen;
+}
+.pt.is-in .pt-float::after {
+  animation: ptFlash 1s ease-out 1.75s both;
+}
+@keyframes ptFlash {
+  0% { opacity: 0; transform: scale(0.7); }
+  22% { opacity: 0.85; }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+/* the outlined name flies in from both edges, wide, and settles */
+.pt-type span {
+  transform: translate3d(-48vw, 0, 0) scale(1.25);
+  letter-spacing: 0.2em;
+  transition: opacity 1.2s ease, transform 1.9s cubic-bezier(0.16, 1, 0.3, 1), letter-spacing 1.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pt-type span:last-child {
+  transform: translate3d(48vw, 0, 0) scale(1.25);
+}
+html.is-built .pt-type span,
+html.is-built .pt-type span:last-child {
+  letter-spacing: -0.015em;
+}
+/* the hairline frame draws itself in */
+.hero-frame {
+  clip-path: inset(50% 50% 50% 50%);
+  transition: clip-path 1.6s cubic-bezier(0.76, 0, 0.24, 1) 0.5s;
+}
+html.is-entered .hero-frame,
+html.pl-bail .hero-frame {
+  clip-path: inset(-2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-strips i {
+    transition: opacity 0.3s ease;
+  }
+  .preloader.is-open .pl-strips i {
+    transform: none;
+    opacity: 0;
+  }
+  .pt-float,
+  .pt.is-in .pt-float {
+    scale: 1;
+    filter: none;
+    transition: none;
+  }
+  .pt.is-in .pt-float::after {
+    animation: none;
+  }
+  .pt-type span,
+  .pt-type span:last-child {
+    transform: none;
+    letter-spacing: -0.015em;
+    transition: none;
+  }
+  .hero-frame {
+    clip-path: none;
+    transition: none;
+  }
+}
+html.pl-bail .pt-float {
+  scale: 1;
+  filter: none;
+}
+.contact .contact-title {
+  font-size: clamp(54px, 5.8vw, 96px);
+  white-space: nowrap;
+}
+.ct-badge text {
+  letter-spacing: 0.12em;
+}
+.ct-badge .ct-badge-mid {
+  letter-spacing: 0;
+}
+@media (max-width: 760px) {
+  .contact .contact-title {
+    font-size: clamp(46px, 14vw, 72px);
+  }
+}
+.about-intro p,
+.about-intro span {
+  text-wrap: pretty;
+}
+@media (max-width: 760px) {
+  .ct-type {
+    top: 11vh;
+    font-size: 22vw;
+  }
+  .ct-photo {
+    margin-bottom: 1vh;
+  }
+}
+.about-body {
+  text-wrap: balance;
+}

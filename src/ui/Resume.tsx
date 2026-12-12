@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { LANGUAGES, SITE, SKILLS, TRACKS, type Entry } from '../content/site'
+import { LANGUAGES, SITE, SKILLS, TRACKS, WORK, type Entry } from '../content/site'
 import { ABOUT_REST, AboutText } from './about'
 
 type Row = { key: string; period: string; place: string; role: string; points: string[] }
@@ -9,6 +9,7 @@ const row = (key: string, period: string, e: Entry): Row => ({ key, period, plac
 
 // Newest first.
 export const RESUME_ROWS: Row[] = [
+  row('work', `Today · Work`, WORK),
   row('education', `${education.entries[0].dates} · ${education.title}`, education.entries[0]),
   row('reserves', `Today · ${military.title}`, military.entries[1]),
   row('officer', `${military.entries[0].dates} · ${military.title}`, military.entries[0]),
@@ -37,11 +38,13 @@ export function Resume() {
               <p className="tl-period">{r.period}</p>
               <h3 className="tl-place">{r.place}</h3>
               <p className="tl-role">{r.role}</p>
-              <ul className="tl-points">
-                {r.points.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
+              {r.points.length > 0 && (
+                <ul className="tl-points">
+                  {r.points.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </li>
         ))}

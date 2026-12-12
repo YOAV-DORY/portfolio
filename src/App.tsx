@@ -99,8 +99,10 @@ function HeroChrome() {
   )
 }
 
-// Opening: a paper card counts up while the portrait loads, then splits open; the photo then
-// develops from the top down behind a scan line (scene/portrait.ts) and the title rises.
+// Opening: an ink screen counts up while the portrait loads, then lifts away in staggered shutters
+// with an accent wipe behind them; the photo zooms in out of a blur, develops from the top down
+// behind a scan line (scene/portrait.ts), a flash lands and the name and title fly in.
+const STRIPS = 7
 function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<'count' | 'open' | 'gone'>('count')
@@ -158,7 +160,7 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
         document.documentElement.classList.add('is-entered')
         setPhase('open')
         exitRef.current()
-        timer = window.setTimeout(() => setPhase('gone'), reduce ? 320 : 1400)
+        timer = window.setTimeout(() => setPhase('gone'), reduce ? 320 : 2000)
         return
       }
       raf = requestAnimationFrame(frame)
@@ -174,8 +176,16 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
   const name = 'Yoav Dory'
   return (
     <div className={`preloader${phase === 'open' ? ' is-open' : ''}`} ref={ref} aria-hidden="true">
-      <div className="pl-panel pl-panel-top" />
-      <div className="pl-panel pl-panel-bottom" />
+      <div className="pl-strips pl-strips-accent">
+        {Array.from({ length: STRIPS }, (_, i) => (
+          <i key={i} style={{ '--i': i } as CSSProperties} />
+        ))}
+      </div>
+      <div className="pl-strips pl-strips-ink">
+        {Array.from({ length: STRIPS }, (_, i) => (
+          <i key={i} style={{ '--i': i } as CSSProperties} />
+        ))}
+      </div>
       <div className="pl-content">
         <div className="pl-meta">
           <span>Portfolio</span>

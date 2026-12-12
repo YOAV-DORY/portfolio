@@ -126,12 +126,12 @@ export function createPortrait(root: HTMLElement, opts: { reduce: boolean; stick
     // one frame with the start state laid out, then the transition runs
     requestAnimationFrame(() => {
       pt.classList.add('is-in')
-      timers.push(window.setTimeout(onBuilt, 1250))
+      timers.push(window.setTimeout(onBuilt, 1650))
       timers.push(
         window.setTimeout(() => {
           pt.classList.add('is-done')
           void addStickers()
-        }, 1900),
+        }, 2350),
       )
     })
   }

@@ -177,7 +177,6 @@ export function initHover(opts: { reduce: boolean }) {
     const node = Array.from(el.childNodes).find((n) => n.nodeType === 3 && n.textContent!.trim()) as Text | undefined
     if (!node) return
     const final = (el.dataset.label ??= node.textContent!)
-    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.textContent!.trim())
     el.dataset.decoding = '1'
     // hold the width so the pill doesn't jitter while the letters change
     el.style.minWidth = `${el.getBoundingClientRect().width}px`
@@ -193,7 +192,8 @@ export function initHover(opts: { reduce: boolean }) {
       const settled = Math.floor(k * final.length * 1.1)
       node.textContent = Array.from(final)
         .map((c, i) => {
-          if (i < settled || c === ' ') return c
+          // only letters and digits scramble: @, dots, arrows and brackets keep their shape
+          if (i < settled || !/[A-Za-z0-9]/.test(c)) return c
           const r = GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
           return c === c.toLowerCase() ? r.toLowerCase() : r
         })
@@ -202,7 +202,11 @@ export function initHover(opts: { reduce: boolean }) {
     }
     requestAnimationFrame(step)
   }
-  document.querySelectorAll<HTMLElement>('.top-links a, .contact-links a, .hero-chrome a, .resume-cv').forEach((el) => on(el, 'pointerenter', () => decode(el)))
+  document.querySelectorAll<HTMLElement>('.top-links a, .contact-links a, .hero-chrome a, .resume-cv').forEach((el) => {
+    // a steady accessible name, whatever the letters are doing on screen
+    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', el.textContent!.replace(/[↗↓→]/g, '').replace(/\s+/g, ' ').trim())
+    on(el, 'pointerenter', () => decode(el))
+  })
 
   // the cursor: a dot that tracks exactly and a ring that trails, growing over anything clickable
   const ring = document.createElement('div')

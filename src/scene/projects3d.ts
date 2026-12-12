@@ -506,6 +506,9 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NeutralToneMapping
   renderer.shadowMap.enabled = true
+  // shadows are redrawn only while a scene moves into place, and every third frame after that
+  renderer.shadowMap.autoUpdate = false
+  let frameNo = 0
   renderer.shadowMap.type = THREE.PCFShadowMap
   const pmrem = new THREE.PMREMGenerator(renderer)
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
@@ -648,6 +651,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
   const lastX: number[] = slots.map(() => 0)
   const vel: number[] = slots.map(() => 0)
   const loop = () => {
+    frameNo++
     raf = requestAnimationFrame(loop)
     if (!visible || !cw) return
     const dt = Math.min(clock.getDelta(), 0.05)
@@ -732,6 +736,7 @@ export function createProjectScenes(canvas: HTMLCanvasElement, slots: HTMLElemen
       v.camera.updateProjectionMatrix()
       renderer.setViewport(x, ch - y - r.height, r.width, r.height)
       renderer.setScissor(x, ch - y - r.height, r.width, r.height)
+      renderer.shadowMap.needsUpdate = fading || (frameNo + i) % 3 === 0
       renderer.render(v.scene, v.camera)
       placeLabels(i, v.camera, x, y, r.width, r.height, vis)
     })

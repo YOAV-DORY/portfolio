@@ -49,18 +49,18 @@ export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> 
     /* fall back to the system face */
   }
   const S = 2 // supersample
-  const H = 150 * S
-  const pad = 22 * S // die-cut border + shadow room
-  const textPx = (a.sub ? 46 : 58) * S
+  const H = 200 * S
+  const pad = 28 * S // die-cut border + shadow room
+  const textPx = (a.sub ? 61 : 77) * S
   const m = document.createElement('canvas').getContext('2d')!
   m.font = FONTS[font](textPx)
   const tw = m.measureText(a.text).width
-  m.font = FONTS.sans(20 * S)
-  const sw = a.sub ? m.measureText(a.sub.toUpperCase()).width + 0.2 * 20 * S * a.sub.length : 0
+  m.font = FONTS.sans(26 * S)
+  const sw = a.sub ? m.measureText(a.sub.toUpperCase()).width + 0.2 * 26 * S * a.sub.length : 0
 
   const round = a.shape === 'circle' || a.shape === 'star' || a.shape === 'burst'
   const inner = H - pad * 2
-  const faceW = round ? inner : Math.max(tw, sw) + 64 * S
+  const faceW = round ? inner : Math.max(tw, sw) + 84 * S
   const W = Math.ceil(faceW + pad * 2)
   const c = document.createElement('canvas')
   c.width = W
@@ -78,14 +78,14 @@ export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> 
     else starPath(g, cx, cy, inner / 2 + grow, 14, 0.84)
   }
 
-  // soft drop shadow + white die-cut border
+  // a tight contact shadow (stuck on the fabric, not floating) + white die-cut border
   g.save()
-  g.shadowColor = 'rgba(20, 16, 10, 0.28)'
-  g.shadowBlur = 10 * S
-  g.shadowOffsetY = 3 * S
+  g.shadowColor = 'rgba(10, 8, 6, 0.35)'
+  g.shadowBlur = 4 * S
+  g.shadowOffsetY = 2 * S
   g.fillStyle = '#ffffff'
   g.lineJoin = 'round'
-  g.lineWidth = 14 * S
+  g.lineWidth = 18 * S
   g.strokeStyle = '#ffffff'
   shape(0)
   g.fill()
@@ -96,13 +96,6 @@ export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> 
   g.fillStyle = a.bg
   shape(-1 * S)
   g.fill()
-  // thin gloss across the top
-  const gloss = g.createLinearGradient(0, pad, 0, H - pad)
-  gloss.addColorStop(0, 'rgba(255,255,255,0.28)')
-  gloss.addColorStop(0.45, 'rgba(255,255,255,0.0)')
-  g.fillStyle = gloss
-  shape(-1 * S)
-  g.fill()
 
   // text
   g.fillStyle = a.fg
@@ -110,12 +103,12 @@ export async function makeStickerTexture(a: StickerArt): Promise<THREE.Texture> 
   g.textBaseline = 'middle'
   const fit = round ? Math.min(1, (inner * 0.82) / Math.max(tw, 1)) : 1
   g.font = FONTS[font](textPx * fit)
-  g.fillText(a.text, cx, a.sub ? cy - 12 * S : cy + (font === 'script' ? 4 * S : 2 * S))
+  g.fillText(a.text, cx, a.sub ? cy - 16 * S : cy + (font === 'script' ? 5 * S : 3 * S))
   if (a.sub) {
-    g.font = FONTS.sans(19 * S)
-    ;(g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.18 * 19 * S}px`
+    g.font = FONTS.sans(25 * S)
+    ;(g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.18 * 25 * S}px`
     g.globalAlpha = 0.85
-    g.fillText(a.sub.toUpperCase(), cx, cy + 34 * S)
+    g.fillText(a.sub.toUpperCase(), cx, cy + 45 * S)
   }
 
   const tex = new THREE.CanvasTexture(c)

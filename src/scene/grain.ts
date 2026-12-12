@@ -14,14 +14,14 @@ function makeTile() {
     // a transparent tile with only the specks, so the layer blends normally (a full-screen
     // multiply layer makes the browser re-composite the whole page on every scrolled frame)
     let a = 0
-    if (h < 0.3) {
+    if (h < 0.22) {
       const dark = Math.random() < 0.5
       const k = h / 0.3
       a = dark ? 0.9 * (1 - k * 0.8) : 0
     }
-    d[i * 4] = 40
-    d[i * 4 + 1] = 62
-    d[i * 4 + 2] = 70
+    d[i * 4] = 58
+    d[i * 4 + 1] = 54
+    d[i * 4 + 2] = 50
     d[i * 4 + 3] = a * 255
   }
   g.putImageData(img, 0, 0)

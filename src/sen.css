@@ -46,6 +46,7 @@
 }
 
 html {
+  overflow-x: clip; /* the CV cards' 3D turn must not widen the page on phones */
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
 }
@@ -151,11 +152,11 @@ a {
 .grain {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 160; /* over the opening card too, so the paper doesn't change when it opens */
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: 0.1;
+  opacity: 0.07;
   background-repeat: repeat;
   image-rendering: pixelated;
 }
@@ -170,7 +171,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 150;
-  pointer-events: none;
+  pointer-events: auto; /* nothing under the card can be clicked while it covers the page */
   color: var(--sn-ink, #1b1b1b);
 }
 .pl-panel {
@@ -186,6 +187,12 @@ a {
 }
 .pl-panel-bottom {
   bottom: 0;
+}
+.preloader.is-open {
+  pointer-events: none;
+}
+html.pl-bail .preloader {
+  display: none;
 }
 .preloader.is-open .pl-panel-top {
   transform: translateY(-101%);
@@ -213,13 +220,13 @@ a {
   font-size: 11px;
   letter-spacing: 0.32em;
   text-transform: uppercase;
-  color: var(--sn-faint-ink, rgba(27, 27, 27, 0.6));
+  color: var(--sn-muted);
 }
 .pl-name {
   align-self: center;
   justify-self: center;
   font-family: var(--sn-script);
-  font-size: clamp(56px, 11vw, 168px);
+  font-size: clamp(48px, 8vw, 132px);
   line-height: 1;
   white-space: nowrap;
   perspective: 600px;
@@ -241,12 +248,12 @@ a {
   font-size: clamp(54px, 9vw, 128px);
   line-height: 0.8;
   letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
   text-transform: none;
   color: var(--sn-ink, #1b1b1b);
 }
 .pl-bar {
-  margin-top: 14px;
+  margin-top: 22px;
   height: 1px;
   background: rgba(27, 27, 27, 0.12);
   overflow: hidden;
@@ -371,7 +378,7 @@ a {
   letter-spacing: 0.08em;
   color: var(--sn-muted);
   text-decoration: none;
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(250, 249, 246, 0.94);
   border: 1px solid var(--sn-line);
   border-radius: 999px;
   backdrop-filter: blur(10px);
@@ -402,11 +409,12 @@ a {
 }
 .about-intro {
   animation: fadeDown 1.4s ease both;
-  animation-delay: 1.2s;
+  animation-delay: 0.15s;
   animation-play-state: paused;
 }
-html.is-entered .about-intro,
-html.is-entered .about-title .ch {
+/* the hero text waits until the scan has built the shirt it sits on (white on paper reads as nothing) */
+html.is-built .about-intro,
+html.is-built .about-title .ch {
   animation-play-state: running;
 }
 @keyframes fadeDown {
@@ -430,7 +438,7 @@ html.is-entered .about-title .ch {
 }
 .about-body {
   margin: 0.5em auto 0;
-  max-width: min(540px, 86vw);
+  max-width: min(480px, 86vw);
   font-family: var(--sn-serif);
   font-weight: 500;
   font-size: clamp(13px, 1.12vw, 17px);
@@ -1334,7 +1342,7 @@ html.is-entered .about-title .ch {
 .about-title .ch {
   will-change: transform;
   animation: ch-in 1.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  animation-delay: calc(1.5s + var(--i) * 0.06s);
+  animation-delay: calc(0.3s + var(--i) * 0.05s);
   animation-play-state: paused;
 }
 @keyframes ch-in {
@@ -1357,6 +1365,7 @@ html.is-entered .about-title .ch {
 /* CV entries flip up from below the reading line and peel back above it */
 .timeline {
   perspective: 1200px;
+  overflow-x: clip;
 }
 .tl-card {
   transform-origin: 50% 0%;
@@ -1801,4 +1810,20 @@ html.is-entered .about-title .ch {
     background: linear-gradient(rgba(250, 249, 246, 0.94) 62%, rgba(250, 249, 246, 0));
   }
   .tl-entry { padding-bottom: 52vh; }
+}
+
+/* phones: the cards are nearly opaque already, so a live blur behind them only costs frames */
+@media (max-width: 760px) {
+  .tl-card,
+  .resume-intro,
+  .resume-head {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+/* touch: finger-sized buttons */
+@media (pointer: coarse) {
+  .wk-open {
+    min-height: 44px;
+  }
 }

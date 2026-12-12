@@ -5,37 +5,33 @@ import type { StickerSpec } from './stickers'
 
 export const STOPS: Stop[] = [
   // 0 hero: face big and centred, About text over the shirt
-  { look: [0, -0.12, 0], yaw: -5, pitch: 3, dist: 2.25, shift: 0, bokeh: 1.5, fog: 0 },
+  { look: [0, -0.12, 0], yaw: -5, pitch: 3, dist: 2.25, shift: 0, bokeh: 1.0, fog: 0 },
   // 1-5 CV entries: figure on the left, a different angle per entry
-  { look: [0.02, -0.06, 0], yaw: -9, pitch: 4, dist: 1.80, shift: 0.2, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.1, 0], yaw: 8, pitch: -3, dist: 2.10, shift: 0.21, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.04, 0], yaw: -8, pitch: 6, dist: 1.70, shift: 0.19, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.14, 0], yaw: 9, pitch: 2, dist: 2.25, shift: 0.22, bokeh: 1.5, fog: 0 },
-  { look: [0.0, -0.08, 0], yaw: -7, pitch: -4, dist: 2.20, shift: 0.21, bokeh: 1.5, fog: 0 },
+  { look: [0.02, -0.06, 0], yaw: -9, pitch: 4, dist: 1.80, shift: 0.2, bokeh: 1.0, fog: 0 },
+  { look: [0.0, -0.1, 0], yaw: 8, pitch: -3, dist: 2.10, shift: 0.21, bokeh: 1.0, fog: 0 },
+  { look: [0.0, -0.04, 0], yaw: -8, pitch: 6, dist: 1.70, shift: 0.19, bokeh: 1.0, fog: 0 },
+  { look: [0.0, -0.14, 0], yaw: 9, pitch: 2, dist: 2.25, shift: 0.22, bokeh: 1.0, fog: 0 },
+  { look: [0.0, -0.08, 0], yaw: -7, pitch: -4, dist: 2.20, shift: 0.21, bokeh: 1.0, fog: 0 },
   // 6 projects: pulled back, washed out behind the cards
-  { look: [0, -0.16, 0], yaw: 0, pitch: 0, dist: 2.50, shift: 0, bokeh: 9, fog: 0.86 },
+  { look: [0, -0.16, 0], yaw: 0, pitch: 0, dist: 2.50, shift: 0, bokeh: 9, fog: 0.96 },
   // 7 contact: back to the face
-  { look: [0, -0.2, 0], yaw: 3, pitch: 2, dist: 2.45, shift: 0, bokeh: 1.5, fog: 0 },
+  { look: [0, -0.2, 0], yaw: 3, pitch: 2, dist: 2.45, shift: 0, bokeh: 1.0, fog: 0 },
 ]
 
 type A = StickerSpec['art']
 const s = (at: [number, number], size: number, rot: number, art: A): StickerSpec => ({ at, size, rot, art })
 
-// Spots on the portrait (source pixels): cheeks, jaw, chest, shoulder.
-const L_CHEEK: [number, number] = [336, 312]
+// Spots on the portrait (source pixels), all on the shirt: a sticker on a real face reads as a filter.
 const CHEST: [number, number] = [596, 616]
 const POCKET: [number, number] = [540, 712] // on the shirt, under the collar
 const COLLAR: [number, number] = [292, 636] // on the shirt, by the collar
-const L_ARM: [number, number] = [150, 740]
 const CHEST_2: [number, number] = [262, 680]
 const SHOULDER: [number, number] = [668, 720]
 
 export const STICKERS: Record<string, StickerSpec[]> = {
   hero: [
-    s(CHEST_2, 0.06, -8, { text: 'Python', bg: '#3776ab', fg: '#ffd43b', shape: 'pill' }),
-    s(POCKET, 0.054, 7, { text: 'TS', bg: '#3178c6', fg: '#ffffff', shape: 'circle' }),
-    s(CHEST, 0.055, -10, { text: 'React', bg: '#20232a', fg: '#61dafb', shape: 'pill' }),
-    s([462, 218], 0.078, 8, { text: 'Hi!', bg: '#ffd23f', fg: '#1b1b1b', shape: 'burst', font: 'script' }),
+    // the hero text covers the chest, so only a small hello on the shoulder, above the title
+    s([535, 515], 0.074, 9, { text: 'Hi!', bg: '#ffd23f', fg: '#1b1b1b', shape: 'burst', font: 'script' }),
   ],
   education: [
     s(COLLAR, 0.06, -10, { text: '92', sub: 'GPA', bg: '#ffd23f', fg: '#1b1b1b', shape: 'star' }),
@@ -55,15 +51,13 @@ export const STICKERS: Record<string, StickerSpec[]> = {
     s(SHOULDER, 0.05, 10, { text: 'Paratroopers', bg: '#7a2f3b', fg: '#ffffff', shape: 'tag' }),
   ],
   volunteering: [
-    s([330, 330], 0.06, -7, { text: 'Givat Shmuel', bg: '#ffffff', fg: '#1b1b1b', shape: 'pill', font: 'script' }),
+    s(CHEST_2, 0.06, -7, { text: 'Givat Shmuel', bg: '#ffffff', fg: '#1b1b1b', shape: 'pill', font: 'script' }),
     s(CHEST, 0.06, 6, { text: '2016–18', bg: '#7ec8a3', fg: '#10231a', shape: 'tag' }),
   ],
   toolkit: [
     s(COLLAR, 0.05, -9, { text: 'Java', bg: '#e76f00', fg: '#ffffff', shape: 'pill' }),
     s(POCKET, 0.05, 8, { text: 'C++', bg: '#00599c', fg: '#ffffff', shape: 'circle' }),
-    s(L_ARM, 0.042, 10, { text: 'SQL', bg: '#ffffff', fg: '#1b1b1b', shape: 'tag', font: 'mono' }),
     s(CHEST, 0.055, -7, { text: 'Docker', bg: '#2496ed', fg: '#ffffff', shape: 'pill' }),
-    s(CHEST_2, 0.05, 6, { text: 'pytest', bg: '#0a9edc', fg: '#ffffff', shape: 'tag', font: 'mono' }),
     s(SHOULDER, 0.06, 12, { text: 'Linux', bg: '#1b1b1b', fg: '#ffd23f', shape: 'star' }),
   ],
   'project-1': [
@@ -83,7 +77,7 @@ export const STICKERS: Record<string, StickerSpec[]> = {
   ],
   contact: [
     s(POCKET, 0.056, 8, { text: '@', bg: '#1b1b1b', fg: '#ffffff', shape: 'circle' }),
-    s(L_CHEEK, 0.088, -8, { text: 'Say hi', bg: '#ffd23f', fg: '#1b1b1b', shape: 'burst', font: 'script' }),
+    s(SHOULDER, 0.08, -8, { text: 'Say hi', bg: '#ffd23f', fg: '#1b1b1b', shape: 'burst', font: 'script' }),
   ],
 }
 

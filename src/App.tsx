@@ -107,15 +107,44 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
     const num = el.querySelector<HTMLElement>('[data-pl-count]')!
     const bar = el.querySelector<HTMLElement>('[data-pl-bar]')!
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // a returning visitor (same tab session) gets a shorter hold
+    let seen = false
+    try {
+      seen = sessionStorage.getItem('intro') === '1'
+      sessionStorage.setItem('intro', '1')
+    } catch {
+      /* storage blocked */
+    }
+    const hold = reduce ? 0.3 : seen ? 0.2 : 0.9
     const t0 = performance.now()
+    let last = t0
     let shown = 0
+    let f0 = -1
+    let fT = 0
     let raf = 0
     let timer = 0
+    // any key, click, wheel or touch once loaded skips straight to the end
+    let skip = false
+    const go = () => (skip = true)
+    const evs = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const
+    evs.forEach((t) => window.addEventListener(t, go, { passive: true }))
     const frame = (now: number) => {
       const t = (now - t0) / 1000
-      // while loading, creep toward 90; once loaded (and after a short minimum), run to 100
-      const target = loadingRef.current || t < 0.9 ? Math.min(90, 100 * (1 - Math.exp(-t / 1.1))) : 100
-      shown = reduce ? target : target === 100 ? Math.min(100, shown + Math.max((100 - shown) * 0.16, 1.5)) : shown + (target - shown) * 0.08
+      const dt = Math.min(0.1, (now - last) / 1000)
+      last = now
+      // time-based, so the count runs at the same pace on 60 and 120 Hz screens: creep toward 90
+      // while loading, then a short eased run to 100
+      if (loadingRef.current || (t < hold && !skip)) {
+        const target = Math.min(90, 100 * (1 - Math.exp(-t / 1.1)))
+        shown = reduce ? target : shown + (target - shown) * (1 - Math.exp(-dt * 5))
+      } else {
+        if (f0 < 0) {
+          f0 = shown
+          fT = now
+        }
+        const p = reduce || skip ? 1 : Math.min((now - fT) / 450, 1)
+        shown = f0 + (100 - f0) * (1 - Math.pow(1 - p, 3))
+      }
       const n = Math.min(100, Math.round(shown))
       num.textContent = String(n).padStart(3, '0')
       bar.style.transform = `scaleX(${shown / 100})`
@@ -123,7 +152,7 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
         document.documentElement.classList.add('is-entered')
         setPhase('open')
         exitRef.current()
-        timer = window.setTimeout(() => setPhase('gone'), reduce ? 0 : 1400)
+        timer = window.setTimeout(() => setPhase('gone'), reduce ? 320 : 1400)
         return
       }
       raf = requestAnimationFrame(frame)
@@ -132,6 +161,7 @@ function Preloader({ loading, onExit }: { loading: boolean; onExit: () => void }
     return () => {
       cancelAnimationFrame(raf)
       clearTimeout(timer)
+      evs.forEach((t) => window.removeEventListener(t, go))
     }
   }, [])
   if (phase === 'gone') return null
@@ -186,7 +216,12 @@ export default function App() {
     let stickers: Record<string, import('./scene/stickers').StickerSpec[]> | null = null
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const mobileMq = window.matchMedia('(max-width: 760px)')
-    const failsafe = window.setTimeout(() => setLoading(false), 5000)
+    const failsafe = window.setTimeout(() => {
+      // the figure didn't make it in time: open onto the still portrait rather than an empty stage
+      const st = stageRef.current
+      if (st && !st.classList.contains('is-ready')) st.classList.add('is-fallback')
+      setLoading(false)
+    }, 5000)
 
     const lenis = reduce ? null : new Lenis({ lerp: 0.1, smoothWheel: true, syncTouch: false, autoRaf: false, prevent: (n) => Boolean(n.closest?.('dialog')) })
 
@@ -367,14 +402,27 @@ export default function App() {
           stickers = STICKERS
           return createStage(canvasRef.current!, STOPS, () => {
             if (disposed) return
+            stageEl.classList.remove('is-fallback')
             stageEl.classList.add('is-ready')
             setLoading(false)
           })
         })
         .then((a) => {
-          import('./scene/projects3d').then(({ createProjectScenes }) => {
-            if (!disposed) scenes = createProjectScenes(sceneCanvas, slots, { reduce })
-          })
+          // the project scenes (a second GL context, shadows, environment) start when the gallery
+          // comes near or the page is idle, not on top of the opening
+          let started = false
+          const startScenes = () => {
+            if (started || disposed) return
+            started = true
+            io.disconnect()
+            import('./scene/projects3d').then(({ createProjectScenes }) => {
+              if (!disposed) scenes = createProjectScenes(sceneCanvas, slots, { reduce })
+            })
+          }
+          const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && startScenes(), { rootMargin: '150% 0px' })
+          io.observe(gallery)
+          const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+          window.setTimeout(() => (ric ? ric(startScenes, { timeout: 3000 }) : startScenes()), 4500)
           if (disposed) return a.dispose()
           api = a
           api.setMobile(mobileMq.matches)
@@ -414,10 +462,21 @@ export default function App() {
       <a className="skip-link" href="#cv">
         Skip to CV
       </a>
-      <Preloader loading={loading} onExit={() => introRef.current()} />
+      <Preloader
+        loading={loading}
+        onExit={() => {
+          introRef.current()
+          // the scan marks the page built once the shirt is there; without a running figure (and as a
+          // safety net) the hero text comes in anyway
+          const st = stageRef.current
+          const h = document.documentElement
+          if (!st || !st.classList.contains('is-ready') || st.classList.contains('is-fallback')) h.classList.add('is-built')
+          else window.setTimeout(() => h.classList.add('is-built'), 3200)
+        }}
+      />
 
       <div className="scene-bg" ref={stageRef} aria-hidden="true">
-        <img className="scene-fallback" src="/assets/yoav.webp" alt="" width={800} height={800} />
+        <img className="scene-fallback" src="/img/yoav.webp" alt="" width={800} height={800} />
         <canvas ref={canvasRef} />
       </div>
       <div className="scrim" aria-hidden="true" />

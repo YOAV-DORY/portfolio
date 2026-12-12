@@ -13,11 +13,13 @@
     <!-- VITE_SITE_URL comes from .env (or the host build settings) and Vite fills it in at build time. -->
     <link rel="canonical" href="%VITE_SITE_URL%/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preload" as="image" href="/assets/yoav.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/img/yoav.webp" type="image/webp" fetchpriority="high" />
     <link rel="preload" as="font" href="/fonts/mansalva-400.woff2" type="font/woff2" crossorigin />
-    <link rel="preload" as="image" href="/assets/yoav-depth.png" type="image/png" />
-    <link rel="preload" as="image" href="/assets/yoav-mask.png" type="image/png" />
-    <noscript><style>.preloader{display:none}.about-intro,.about-title .ch{animation:none!important}</style></noscript>
+    <link rel="preload" as="image" href="/img/yoav-depth.png" type="image/png" />
+    <link rel="preload" as="image" href="/img/yoav-mask.png" type="image/png" />
+    <noscript><style>.preloader{display:none}.about-intro,.about-title .ch{animation:none!important}.scene-fallback{opacity:1}.wk-gallery-sticky{overflow-x:auto;height:auto}.wk-track{padding-left:0}</style></noscript>
+    <!-- if the app's script never runs, don't leave the opening card over the page -->
+    <script>setTimeout(function(){var h=document.documentElement;if(!h.classList.contains('is-entered'))h.classList.add('is-entered','is-built','pl-bail')},9000)</script>
 
     <meta property="og:type" content="profile" />
     <meta property="og:site_name" content="Yoav Dory - Portfolio" />

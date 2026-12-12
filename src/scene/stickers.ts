@@ -1,0 +1,114 @@
+// Die-cut sticker artwork, drawn on a canvas at runtime: a white cut border, a coloured face,
+// a word or two. All original artwork (Sen's stickers are his own brands and are not reused).
+
+export type StickerArt = {
+  text: string
+  sub?: string
+  bg: string
+  fg: string
+  shape: 'pill' | 'circle' | 'star' | 'tag' | 'burst'
+  font?: 'script' | 'sans' | 'mono'
+}
+
+export type StickerSpec = {
+  /** Centre in source-photo pixels (800 x 800 portrait). */
+  at: [number, number]
+  /** Height as a share of the portrait's width. */
+  size: number
+  rot: number
+  art: StickerArt
+}
+
+const FONTS = {
+  script: (px: number) => `400 ${px}px Mansalva, cursive`,
+  sans: (px: number) => `800 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`,
+  mono: (px: number) => `700 ${px}px ui-monospace, Menlo, Consolas, monospace`,
+}
+
+function starPath(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, spikes: number, inner: number) {
+  g.beginPath()
+  for (let i = 0; i < spikes * 2; i++) {
+    const rr = i % 2 ? r * inner : r
+    const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2
+    g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr)
+  }
+  g.closePath()
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  g.beginPath()
+  g.roundRect(x, y, w, h, r)
+}
+
+export async function drawSticker(a: StickerArt): Promise<HTMLCanvasElement> {
+  const font = a.font ?? 'sans'
+  try {
+    await document.fonts.load(FONTS[font](48))
+  } catch {
+    /* fall back to the system face */
+  }
+  const S = 2 // supersample
+  const H = 200 * S
+  const pad = 28 * S // die-cut border + shadow room
+  const textPx = (a.sub ? 61 : 77) * S
+  const m = document.createElement('canvas').getContext('2d')!
+  m.font = FONTS[font](textPx)
+  const tw = m.measureText(a.text).width
+  m.font = FONTS.sans(26 * S)
+  const sw = a.sub ? m.measureText(a.sub.toUpperCase()).width + 0.2 * 26 * S * a.sub.length : 0
+
+  const round = a.shape === 'circle' || a.shape === 'star' || a.shape === 'burst'
+  const inner = H - pad * 2
+  const faceW = round ? inner : Math.max(tw, sw) + 84 * S
+  const W = Math.ceil(faceW + pad * 2)
+  const c = document.createElement('canvas')
+  c.width = W
+  c.height = H
+  const g = c.getContext('2d')!
+  const cx = W / 2, cy = H / 2
+
+  const shape = (grow: number) => {
+    if (a.shape === 'pill') roundRect(g, pad - grow, pad - grow, faceW + grow * 2, inner + grow * 2, (inner + grow * 2) / 2)
+    else if (a.shape === 'tag') roundRect(g, pad - grow, pad - grow, faceW + grow * 2, inner + grow * 2, 18 * S + grow)
+    else if (a.shape === 'circle') {
+      g.beginPath()
+      g.arc(cx, cy, inner / 2 + grow, 0, Math.PI * 2)
+    } else if (a.shape === 'star') starPath(g, cx, cy, inner / 2 + grow, 5, 0.62)
+    else starPath(g, cx, cy, inner / 2 + grow, 14, 0.84)
+  }
+
+  // a tight contact shadow (stuck on the fabric, not floating) + white die-cut border
+  g.save()
+  g.shadowColor = 'rgba(10, 8, 6, 0.35)'
+  g.shadowBlur = 4 * S
+  g.shadowOffsetY = 2 * S
+  g.fillStyle = '#ffffff'
+  g.lineJoin = 'round'
+  g.lineWidth = 18 * S
+  g.strokeStyle = '#ffffff'
+  shape(0)
+  g.fill()
+  g.stroke()
+  g.restore()
+
+  // coloured face
+  g.fillStyle = a.bg
+  shape(-1 * S)
+  g.fill()
+
+  // text
+  g.fillStyle = a.fg
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  const fit = round ? Math.min(1, (inner * 0.82) / Math.max(tw, 1)) : 1
+  g.font = FONTS[font](textPx * fit)
+  g.fillText(a.text, cx, a.sub ? cy - 16 * S : cy + (font === 'script' ? 5 * S : 3 * S))
+  if (a.sub) {
+    g.font = FONTS.sans(25 * S)
+    ;(g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${0.18 * 25 * S}px`
+    g.globalAlpha = 0.85
+    g.fillText(a.sub.toUpperCase(), cx, cy + 45 * S)
+  }
+
+  return c
+}

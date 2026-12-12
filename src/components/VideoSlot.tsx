@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MEDIA } from '../motion/gsap'
+const MOTION_OK = '(prefers-reduced-motion: no-preference)'
 
 /**
  * Muted screen loop, filling its (positioned) frame. The poster is a real image, loaded eagerly at low
@@ -20,7 +20,7 @@ export function VideoSlot({ src, poster, alt, startAt = 0 }: { src: string; post
   useEffect(() => {
     const v = video.current
     if (!v) return
-    const auto = window.matchMedia(MEDIA.motion).matches
+    const auto = window.matchMedia(MOTION_OK).matches
     setManual(!auto)
     if (!auto) return
     let onScreen = false

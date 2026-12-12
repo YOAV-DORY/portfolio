@@ -8,7 +8,7 @@ export const SITE = {
   email: 'yoavdory5@gmail.com', // on the CV
   github: 'https://github.com/YOAV-DORY',
   linkedin: 'https://www.linkedin.com/in/yoav-dory', // on the CV as linkedin.com/in/yoav-dory
-  status: 'Open to student roles',
+  status: 'Backend engineer at Pagaya',
 }
 
 /** Optional sections. The game is off for v1: the CV and the projects are the point. */
@@ -27,10 +27,12 @@ export const NAV = [
 /** About card. Segments marked bold are the key phrases (they light up first in the scroll reveal). */
 export const ABOUT: Array<{ text: string; bold?: boolean }> = [
   { text: "I'm a " },
-  { text: 'second-year Computer Science & Entrepreneurship student', bold: true },
-  { text: ' at Reichman University with a ' },
-  { text: 'GPA of 92', bold: true },
-  { text: ', on a combined track that builds technical depth alongside product-oriented thinking. Before university I served as a ' },
+  { text: 'backend engineer at Pagaya', bold: true },
+  { text: ' and a ' },
+  { text: 'Computer Science & Entrepreneurship student', bold: true },
+  { text: ' at Reichman University, with\u00a0a ' },
+  { text: 'GPA\u00a0of\u00a092', bold: true },
+  { text: '. Before university I served as a ' },
   { text: 'Combat ICT Officer in the IDF Paratroopers Brigade', bold: true },
   { text: ', where I ' },
   { text: 'led a team of 23', bold: true },
@@ -40,9 +42,7 @@ export const ABOUT: Array<{ text: string; bold?: boolean }> = [
   { text: 'Combat ICT Officer (Captain) in a commando unit', bold: true },
   { text: ', and I ' },
   { text: 'build AI and security tools', bold: true },
-  { text: ': a permission layer for AI assistants, a credit-risk model you can see inside, and a news map for Asia. I am looking for a ' },
-  { text: 'student developer or product role', bold: true },
-  { text: '.' },
+  { text: ': a permission layer for AI assistants, a credit-risk model you can see inside, and a news map for Asia. This site is where they live, along with the ones still to come.' },
 ]
 
 export const LANGUAGES = 'Hebrew (native) · English (fluent)'
@@ -50,6 +50,9 @@ export const LANGUAGES = 'Hebrew (native) · English (fluent)'
 export type Entry = { role: string; org: string; dates?: string; bullets: string[] }
 /** highlights: the one or two lines a skimming reader sees on the row itself, without opening it. */
 export type Track = { title: string; summary: string; highlights: string[]; entries: Entry[] }
+
+/** Current job, shown first in the CV sheet. Add bullets here when there is something to say about the work. */
+export const WORK: Entry = { role: 'Backend Engineer', org: 'Pagaya', dates: '2026–today', bullets: [] }
 
 export const TRACKS: Track[] = [
   {

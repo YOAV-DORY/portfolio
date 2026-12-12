@@ -2,7 +2,7 @@
 
     python scripts/make-portrait.py scripts/yoav-source.webp
 
-Writes public/assets/yoav.webp: the photo with the light wall faded to transparent (RGBA, under
+Writes public/img/yoav.webp: the photo with the light wall faded to transparent (RGBA, under
 400 KB). The WebGL tiles sample it, and it is the static image for reduced motion and no WebGL.
 
 The wall is light and nearly grey; skin, hair and the shirt are not. A pixel counts as wall when it is

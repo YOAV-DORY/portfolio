@@ -27,3 +27,6 @@ dist-ssr
 scripts/.raw
 shots
 shots-perf
+scripts/style/feat.npy
+scripts/style/ov.png
+public/assets/yoav-toon.png

@@ -42,7 +42,7 @@ export const PROJECTS: Project[] = [
   {
     id: 'project-1',
     number: '01',
-    title: ['Permission', 'guard'],
+    title: ['Permission', 'Guard'],
     pitch: 'A permission layer between an AI assistant and its tools: every action is allowed, denied, or put to a human.',
     tint: '#7ee2a8',
     beat: 'stamp',
@@ -166,7 +166,7 @@ def decide(p_default: float, threshold: float) -> Decision:
   {
     id: 'project-3',
     number: '03',
-    title: ['East', 'wire'],
+    title: ['East', 'Wire'],
     pitch: 'English-language news from China, India, South Korea and Japan, on a map, with every source shown.',
     tint: '#ff5f7e',
     beat: 'tilt',

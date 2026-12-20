@@ -1,13 +1,9 @@
 # Yoav Dory - Portfolio
 
-Single-page portfolio and CV after Sen Zheng's 3D résumé: a 3D relief of my photo on a white
-stage, the camera moving around it as you scroll, stickers that change with each CV entry, a
-right-hand timeline, a pinned sideways projects gallery and a dark project window. Vite + React +
-TypeScript, three.js with postprocessing, Lenis, Tailwind CSS v4. Static output with prerendered
-HTML.
-
-The layout and motion follow [sen-3d-resume](https://github.com/dayinji/sen-3d-resume) (MIT); see
-`THIRD_PARTY_NOTICES.md`. All text, projects and the photo are my own.
+Single-page portfolio and CV in a dark, instrument-like design: contour-map hero with project
+markers, a live PermissionGuard demo, a pinned horizontal "how I build" section, projects, background
+and a closing panel. Vite + React + TypeScript, plain CSS, no animation library (about 79 KB of JS,
+gzipped). Static output with prerendered HTML. All text, projects and the photo are my own.
 
 ## Run
 

@@ -15,7 +15,7 @@ export function Scr({ text, className }: { text: string; className?: string }) {
 /** A metric that decodes when it scrolls into view. */
 export function Metric({ value, label }: { value: string; label: string }) {
   const [ref, seen] = useInView<HTMLDivElement>()
-  const [out, run] = useScramble(value, 900)
+  const [out, run] = useScramble(value, 450, true)
   useEffect(() => {
     if (seen) run()
     // eslint-disable-next-line

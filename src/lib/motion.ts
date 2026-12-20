@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 const GLYPHS = '01<>/\\|[]{}+-=*#%&$@'
+const DIGITS = '0123456789'
 
 /** True when the visitor asked for less motion. Always false on the server and on first render. */
 export function useReducedMotion() {
@@ -32,7 +33,7 @@ export function useCompact() {
  * The one scramble function: characters resolve left to right into `target`, the rest flicker.
  * Returns a cancel function. `set` receives each frame's text.
  */
-export function scramble(target: string, set: (s: string) => void, ms = 700) {
+export function scramble(target: string, set: (s: string) => void, ms = 700, numeric = false) {
   let raf = 0
   const t0 = performance.now()
   const step = (now: number) => {
@@ -41,7 +42,7 @@ export function scramble(target: string, set: (s: string) => void, ms = 700) {
     let out = target.slice(0, fixed)
     for (let i = fixed; i < target.length; i++) {
       const c = target[i]
-      out += c === ' ' ? ' ' : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
+      out += c === ' ' || (numeric && !/\d/.test(c)) ? c : numeric ? DIGITS[Math.floor(Math.random() * 10)] : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
     }
     set(k >= 1 ? target : out)
     if (k < 1) raf = requestAnimationFrame(step)
@@ -51,7 +52,7 @@ export function scramble(target: string, set: (s: string) => void, ms = 700) {
 }
 
 /** Scramble state for a piece of text. `run()` plays it; skipped under reduced motion. */
-export function useScramble(text: string, ms = 700) {
+export function useScramble(text: string, ms = 700, numeric = false) {
   const [scr, setOut] = useState<string | null>(null)
   const cancel = useRef<() => void>(() => {})
   const reduced = useReducedMotion()
@@ -61,13 +62,13 @@ export function useScramble(text: string, ms = 700) {
   const run = () => {
     if (reduced) return
     cancel.current()
-    cancel.current = scramble(text, setOut, ms)
+    cancel.current = scramble(text, setOut, ms, numeric)
   }
   return [scr ?? text, run] as const
 }
 
 /** Fires once when the element first enters the viewport. */
-export function useInView<T extends HTMLElement>(margin = '0px 0px -12% 0px') {
+export function useInView<T extends HTMLElement>(margin = '0px 0px -3% 0px') {
   const ref = useRef<T>(null)
   const [seen, setSeen] = useState(false)
   useEffect(() => {

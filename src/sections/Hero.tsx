@@ -40,9 +40,9 @@ function Typewriter() {
 }
 
 const MARKERS = [
-  { name: 'PERMISSIONGUARD', x: 47, y: 22, level: 5 },
-  { name: 'GLASSBOX', x: 46, y: 74, level: 4 },
-  { name: 'EASTWIRE', x: 80, y: 13, level: 5 },
+  { name: 'PermissionGuard', x: 47, y: 22 },
+  { name: 'glassbox', x: 46, y: 74 },
+  { name: 'EastWire', x: 80, y: 13 },
 ]
 
 function Marker({ m, active }: { m: (typeof MARKERS)[number]; active: boolean }) {
@@ -55,11 +55,6 @@ function Marker({ m, active }: { m: (typeof MARKERS)[number]; active: boolean })
     <div className={`marker ${active ? 'on' : ''}`} style={{ left: `${m.x}%`, top: `${m.y}%` }} onMouseEnter={run}>
       <span className="marker-box" aria-hidden />
       <span className="marker-name">{out}</span>
-      <span className="meter" aria-label={`${m.level} of 5`}>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <i key={n} className={n <= m.level ? 'f' : ''} />
-        ))}
-      </span>
     </div>
   )
 }
@@ -174,12 +169,6 @@ export function Hero() {
         </figure>
       </div>
       <p className="hero-status mono-cap">Backend engineer @ Pagaya · Ramat Gan · GPA 92</p>
-      <aside className="legend" aria-label="Map legend">
-        <p className="mono-cap">Legend</p>
-        <p><span className="lg-box" /> Project</p>
-        <p><span className="meter sm"><i className="f" /><i className="f" /><i className="f" /><i /><i /></span> Public proof (illustrative)</p>
-        <p><span className="lg-dot" /> Selected</p>
-      </aside>
     </section>
   )
 }

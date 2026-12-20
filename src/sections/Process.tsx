@@ -19,8 +19,10 @@ function Panel({ s, i }: { s: (typeof STAGES)[number]; i: number }) {
         <p className="panel-text">{s.text}</p>
         <div className="datacard">
           <div className="iso"><img src={s.img} alt={s.alt} loading="lazy" decoding="async" /></div>
-          <div className="metric-v">{s.stat}</div>
-          <div className="metric-l">{s.statL}</div>
+          <div className="stat">
+            <div className="metric-v">{s.stat}</div>
+            <div className="metric-l">{s.statL}</div>
+          </div>
         </div>
       </div>
     </>

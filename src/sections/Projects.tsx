@@ -20,8 +20,8 @@ export function Projects() {
           {PROJECTS.map((p, i) => (
             <Reveal key={p.id} className="proj" delay={i * 100}>
               <div className="tags">{p.stack.slice(0, 3).map((t) => <span key={t} className="tag">{t.toUpperCase()}</span>)}</div>
-              <div className="proj-shot"><img src={VIEW[p.id].img} alt={VIEW[p.id].alt} loading="lazy" decoding="async" /></div>
-              <h3 className="h3">{p.title[0]}{p.title[1]}</h3>
+              <div className="proj-shot"><img className={p.id === 'project-2' ? 'shot-light' : undefined} src={VIEW[p.id].img} alt={VIEW[p.id].alt} loading="lazy" decoding="async" /></div>
+              <h3 className="h3">{p.title}</h3>
               <p className="gray">{p.pitch}</p>
               <div className="metrics">
                 {p.numbers.slice(0, 2).map((n) => <Metric key={n.label} value={fmt(n)} label={n.label} />)}

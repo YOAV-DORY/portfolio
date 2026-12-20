@@ -17,7 +17,7 @@ export function Nav() {
         <span className="nav-mark" aria-hidden />
         <Scr text="YOAV DORY" />
       </a>
-      <a className="btn btn-sm" href="#contact">
+      <a className="btn btn-sm btn-green" href="#contact">
         <Scr text="Contact" />
       </a>
     </header>

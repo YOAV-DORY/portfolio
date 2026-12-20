@@ -1,27 +1,42 @@
 import { Scr } from '../lib/ui'
 import { SITE } from '../content/site'
 
+const CONTACTS = [
+  { label: 'Email', value: SITE.email, href: `mailto:${SITE.email}` },
+  { label: 'LinkedIn', value: 'linkedin.com/in/yoav-dory', href: SITE.linkedin },
+  { label: 'GitHub', value: 'github.com/YOAV-DORY', href: SITE.github },
+]
+
 export function Cta() {
   return (
     <section className="cta-wrap" id="contact">
       <div className="cta">
         <div className="cta-in">
-          <p className="eyebrow">Contact</p>
-          <h2 className="cta-h">Need a system that holds?</h2>
-          <p className="cta-sub">Tell me what has to keep working. I answer every message.</p>
-          <a className="btn" href={`mailto:${SITE.email}`}><Scr text="Write to me" /></a>
+          <div className="cta-copy">
+            <p className="eyebrow">06 · Contact</p>
+            <h2 className="cta-h">Need a system that holds?</h2>
+            <p className="cta-sub">Tell me what has to keep working. I answer every message.</p>
+            <a className="btn" href={`mailto:${SITE.email}`}><Scr text="Write to me" /></a>
+          </div>
+          <ul className="cta-links">
+            {CONTACTS.map((c) => (
+              <li key={c.label}>
+                <a href={c.href} {...(c.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}>
+                  <span className="mono-cap">{c.label}</span>
+                  <span className="cta-val">{c.value}</span>
+                  <span aria-hidden>↗</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
-        <svg className="cta-line" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden>
-          <circle cx="12" cy="100" r="6" fill="none" stroke="#fff" vectorEffect="non-scaling-stroke" />
-          <path d="M18 100 H640 L720 20 H1000" fill="none" stroke="#fff" strokeDasharray="5 6" vectorEffect="non-scaling-stroke" />
-        </svg>
       </div>
     </section>
   )
 }
 
 const COLS = [
-  { h: 'Work', l: [['Projects', '#projects'], ['Process', '#process'], ['Background', '#cv']] },
+  { h: 'Work', l: [['About', '#about'], ['Background', '#cv'], ['Projects', '#projects']] },
   { h: 'Elsewhere', l: [['GitHub', SITE.github], ['LinkedIn', SITE.linkedin], ['CV (PDF)', SITE.cv]] },
 ]
 

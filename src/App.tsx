@@ -3,7 +3,7 @@ import { Nav } from './sections/Nav'
 import { Hero } from './sections/Hero'
 import { Agent } from './sections/Agent'
 import { Compare } from './sections/Compare'
-import { Process } from './sections/Process'
+import { About } from './sections/About'
 import { Projects } from './sections/Projects'
 import { Cv } from './sections/Cv'
 import { Cta, Footer } from './sections/Closing'
@@ -19,11 +19,11 @@ export default function App() {
       <Nav />
       <main>
         <Hero />
-        <Agent />
-        <Compare />
-        <Process />
-        <Projects />
+        <About />
         <Cv />
+        <Agent />
+        <Projects />
+        <Compare />
         <Cta />
       </main>
       <Footer />

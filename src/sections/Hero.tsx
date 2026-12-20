@@ -151,7 +151,10 @@ export function Hero() {
           </h1>
           <p className="hero-sub">Permission layers for AI, credit models you can see inside, news you can trace to its source.</p>
           <div className="hero-cta">
-            <a className="btn" href="#projects">
+            <a className="btn btn-green" href="#contact">
+              <Scr text="Get in touch" />
+            </a>
+            <a className="btn btn-ghost" href="#projects">
               <Scr text="See the projects" />
             </a>
             <a className="link-mono" href={SITE.cv}>

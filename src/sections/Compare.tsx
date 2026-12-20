@@ -13,7 +13,7 @@ export function Compare() {
     <section className="sec" id="compare">
       <div className="wrap">
         <Reveal>
-          <Eyebrow>02 · Comparison</Eyebrow>
+          <Eyebrow>05 · Comparison</Eyebrow>
           <h2 className="h2">
             Built to be <span className="accent">checked.</span>
           </h2>

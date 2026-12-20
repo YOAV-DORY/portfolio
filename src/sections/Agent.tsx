@@ -40,7 +40,7 @@ export function Agent() {
     <section className={`agent ${pinned ? 'is-pinned' : ''}`} id="guard" ref={ref}>
       <div className="agent-stick">
         <div className="wrap">
-          <Eyebrow>01 · Live demo</Eyebrow>
+          <Eyebrow>03 · Live demo</Eyebrow>
           <h2 className="h2">
             <span className="accent">Every action</span> gets a verdict
             <br />

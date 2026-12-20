@@ -6,7 +6,7 @@ import { SITE, TRACKS, WORK } from './content/site'
 const SHOTS: Record<string, { src: string; alt: string }> = {
   'project-1': { src: '/media/permissionguard/poster.webp', alt: 'Terminal: a file read is allowed, a delete asks a human, rm -rf / is denied, then pytest reports 537 passed and 7 xfailed.' },
   'project-2': { src: '/media/glassbox/landing-hero.webp', alt: 'glassbox landing page: "See inside every credit decision", with a demo-mode banner.' },
-  'project-3': { src: '/media/eastwire/map-1440.webp', alt: 'EastWire map page: city pins and clusters across Asia beside a list of stories.' },
+  'project-3': { src: '/media/eastwire/poster.webp', alt: 'EastWire home page: country counters for China, India, Japan and South Korea above the lead story.' },
 }
 const KICKER: Record<string, string> = { 'project-1': 'AI AGENT SAFETY', 'project-2': 'EXPLAINABLE CREDIT RISK', 'project-3': 'NEWS ON A MAP' }
 // Metrics shown on each row, picked from the sourced `numbers` in content/projects.ts.
@@ -123,7 +123,7 @@ export default function App() {
       for (const el of pars) {
         const r = el.getBoundingClientRect()
         const t = (r.top + r.height / 2 - vh / 2) / vh // -1..1 around the viewport centre
-        el.style.setProperty('--py', `${(-t * 6).toFixed(2)}%`)
+        el.style.setProperty('--py', `${(-Math.max(-1, Math.min(1, t)) * 5).toFixed(2)}%`)
       }
       for (const el of tilts) {
         const r = el.getBoundingClientRect()
@@ -210,7 +210,7 @@ export default function App() {
             return (
               <article key={p.id} className={`row${i % 2 ? ' flip' : ''}`}>
                 <a className="shot rv" href={link.href} target="_blank" rel="noreferrer" aria-label={`${p.title.join('')}: ${link.label}`}>
-                  <img data-par src={shot.src} alt={shot.alt} loading="lazy" decoding="async" width={1440} height={900} />
+                  <img data-par src={shot.src} alt={shot.alt} loading="lazy" decoding="async" width={1440} height={1026} />
                 </a>
                 <div className="rv">
                   <p className="mono"><span className="idx">{p.number}</span> / {KICKER[p.id]}</p>

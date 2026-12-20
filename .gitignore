@@ -30,3 +30,8 @@ shots-perf
 scripts/style/feat.npy
 scripts/style/ov.png
 public/assets/yoav-toon.png
+
+# Environment files (copy .env.example to .env locally)
+.env
+.env.*
+!.env.example

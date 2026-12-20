@@ -31,7 +31,7 @@ This type-checks, builds the client, renders the app to HTML (`scripts/prerender
 engines, link previews and no-JS visitors get the full page), and writes `robots.txt` and
 `sitemap.xml`. Preview the result with `npm run preview`.
 
-Set the public URL (used by canonical, Open Graph, sitemap) in `.env`:
+Optionally set the public URL (canonical, Open Graph, sitemap) via the environment or a local `.env` (see `.env.example`; defaults to the URL below):
 
 ```
 VITE_SITE_URL=https://yoavdory.pages.dev

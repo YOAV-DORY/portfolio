@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 
 const root = new URL('../', import.meta.url)
-const site = (loadEnv('production', fileURLToPath(root), '').VITE_SITE_URL || '').replace(/\/$/, '')
-if (!site) throw new Error('VITE_SITE_URL is not set (see .env)')
+// Keep the default in sync with vite.config.ts; VITE_SITE_URL (env or .env) overrides it.
+const DEFAULT_SITE_URL = 'https://yoavdory.pages.dev'
+const site = (process.env.VITE_SITE_URL || loadEnv('production', fileURLToPath(root), '').VITE_SITE_URL || DEFAULT_SITE_URL).replace(/\/$/, '')
 
 const { render } = await import(new URL('dist-ssr/entry-server.js', root).href)
 const file = new URL('dist/index.html', root)

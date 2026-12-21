@@ -37,8 +37,8 @@ export function Projects() {
     <section className="sec" id="projects">
       <div className="wrap">
         <Reveal>
-          <Eyebrow>04 · Projects</Eyebrow>
-          <h2 className="h2">Three systems, <span className="accent">in the open.</span></h2>
+          <Eyebrow>03 · Projects</Eyebrow>
+          <h2 className="h2 h2-sm">Three projects, <span className="accent">in the open.</span></h2>
         </Reveal>
         <div className="proj-grid">
           {PROJECTS.map((p, i) => {

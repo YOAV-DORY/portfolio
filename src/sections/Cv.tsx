@@ -1,25 +1,16 @@
-import { Eyebrow, Metric, Reveal, Scr } from '../lib/ui'
-import { LANGUAGES, SITE, SKILLS, TRACKS, WORK } from '../content/site'
+import { Eyebrow, Reveal } from '../lib/ui'
+import { LANGUAGES, SKILLS, TRACKS, WORK } from '../content/site'
 
 // TODO: Pagaya work bullets are empty in src/content/site.ts (WORK.bullets); add them there, not here.
-const [military, education, volunteering] = TRACKS
+const [military, education] = TRACKS
 const [idf, reserves] = military.entries
 const [degree] = education.entries
-const [youth] = volunteering.entries
 
 const ROWS = [
-  { when: '2026 – now', role: WORK.role, org: WORK.org, lines: WORK.bullets.length ? WORK.bullets.slice(0, 3) : ['Backend engineer working on integration and communication systems.'] },
-  { when: 'Reserves', role: reserves.role, org: reserves.org, lines: reserves.bullets },
-  { when: degree.dates ?? '', role: degree.role, org: degree.org, lines: [degree.bullets[0], degree.bullets[1], 'Psychometric score: 713.'] },
-  { when: idf.dates ?? '', role: idf.role, org: idf.org, lines: idf.bullets.slice(0, 3) },
-  { when: youth.dates ?? '', role: youth.role, org: youth.org, lines: youth.bullets },
-]
-
-const NUMBERS = [
-  { value: '23', label: 'people led as a Combat ICT Officer' },
-  { value: '10+', label: 'end-to-end projects delivered' },
-  { value: '92', label: 'GPA after the first year' },
-  { value: '537', label: 'tests passing in PermissionGuard' },
+  { when: '2026 – now', role: WORK.role, org: WORK.org, lines: WORK.bullets.length ? WORK.bullets.slice(0, 2) : ['Backend engineer working on integration and communication systems.'] },
+  { when: degree.dates ?? '', role: degree.role, org: degree.org, lines: ['GPA 92 after the first year.', degree.bullets[1]] },
+  { when: 'Reserves', role: reserves.role, org: reserves.org, lines: [reserves.bullets[0]] },
+  { when: idf.dates ?? '', role: idf.role, org: idf.org, lines: [idf.bullets[1], idf.bullets[0]] },
 ]
 
 export function Cv() {
@@ -28,13 +19,8 @@ export function Cv() {
       <div className="wrap">
         <Reveal>
           <Eyebrow>02 · Background</Eyebrow>
-          <h2 className="h2">Where I've <span className="accent">worked and learned.</span></h2>
+          <h2 className="h2 h2-sm">Work, study, <span className="accent">service.</span></h2>
         </Reveal>
-        <div className="numstrip">
-          {NUMBERS.map((n) => (
-            <Metric key={n.label} value={n.value} label={n.label} />
-          ))}
-        </div>
         <ul className="rows">
           {ROWS.map((r) => (
             <li key={r.role + r.org}>
@@ -63,7 +49,6 @@ export function Cv() {
           </div>
         </Reveal>
         <p className="mono-cap dim">{LANGUAGES}</p>
-        <a className="link-mono cv-dl" href={SITE.cv}><Scr text="Download the full CV (PDF) ↗" /></a>
       </div>
     </section>
   )

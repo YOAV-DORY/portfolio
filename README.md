@@ -1,8 +1,7 @@
 # Yoav Dory - Portfolio
 
-Single-page portfolio and CV in a dark, instrument-like design: contour-map hero with project
-markers, a live PermissionGuard demo, a pinned horizontal "how I build" section, projects, background
-and a closing panel. Vite + React + TypeScript, plain CSS, no animation library (about 79 KB of JS,
+Single-page business card in a dark, instrument-like design: hero with photo, a short about, a compact
+CV, three projects and a links panel. Vite + React + TypeScript, plain CSS, no animation library (about 77 KB of JS,
 gzipped). Static output with prerendered HTML. All text, projects and the photo are my own.
 
 ## Run

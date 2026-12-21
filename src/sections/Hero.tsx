@@ -143,19 +143,19 @@ export function Hero() {
       </div>
       <div className="hero-inner">
         <div className="hero-copy">
-          <p className="eyebrow">Backend engineer · Product builder</p>
+          <p className="eyebrow">Backend engineer · Pagaya</p>
           <h1 className="hero-h1">
             I build systems
             <br />
             that <Typewriter />
           </h1>
-          <p className="hero-sub">Permission layers for AI, credit models you can see inside, news you can trace to its source.</p>
+          <p className="hero-sub">Backend engineer at Pagaya, working on integration and communication systems. I also build AI and security tools.</p>
           <div className="hero-cta">
             <a className="btn btn-green" href="#contact">
-              <Scr text="Get in touch" />
+              <Scr text="Contact" />
             </a>
             <a className="btn btn-ghost" href="#projects">
-              <Scr text="See the projects" />
+              <Scr text="Projects" />
             </a>
             <a className="link-mono" href={SITE.cv}>
               <Scr text="CV (PDF) ↗" />
